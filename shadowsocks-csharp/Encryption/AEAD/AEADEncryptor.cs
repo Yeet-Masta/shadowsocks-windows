@@ -35,7 +35,8 @@ namespace Shadowsocks.Encryption.AEAD
         // internal name in the crypto library
         protected string _innerLibName;
         protected EncryptorInfo CipherInfo;
-        protected static byte[] _Masterkey = null;
+        // Per instance: each connection may belong to a different server/password.
+        protected byte[] _Masterkey = null;
         protected byte[] _sessionKey;
         protected int keyLen;
         protected int saltLen;
@@ -88,8 +89,7 @@ namespace Shadowsocks.Encryption.AEAD
         {
             byte[] passbuf = Encoding.UTF8.GetBytes(password);
             // init master key
-            if (_Masterkey == null) _Masterkey = new byte[keyLen];
-            if (_Masterkey.Length != keyLen) Array.Resize(ref _Masterkey, keyLen);
+            _Masterkey = new byte[keyLen];
             DeriveKey(passbuf, _Masterkey, keyLen);
             // init session key
             if (_sessionKey == null) _sessionKey = new byte[keyLen];
@@ -140,7 +140,6 @@ namespace Shadowsocks.Encryption.AEAD
                 _decryptSalt = new byte[saltLen];
                 Array.Copy(salt, _decryptSalt, saltLen);
             }
-            logger.Dump("Salt", salt, saltLen);
         }
 
         public static void randBytes(byte[] buf, int length) { RNG.GetBytes(buf, length); }

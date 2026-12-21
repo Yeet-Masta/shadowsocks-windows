@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Windows;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NLog;
 using Shadowsocks.Controller;
 
@@ -36,6 +37,7 @@ namespace Shadowsocks.Model
 
         public bool useOnlinePac;
         public bool secureLocalPac; // enable secret for PAC server
+        public bool protectPasswords; // store server passwords encrypted with Windows DPAPI
         public bool regeneratePacOnUpdate; // regenerate pac.txt on version update
         public bool autoCheckUpdate;
         public bool checkPreRelease;
@@ -75,6 +77,7 @@ namespace Shadowsocks.Model
             pacUrl = "";
             useOnlinePac = false;
             secureLocalPac = true;
+            protectPasswords = true;
             regeneratePacOnUpdate = true;
             autoCheckUpdate = false;
             checkPreRelease = false;
@@ -160,26 +163,25 @@ namespace Shadowsocks.Model
         /// <returns>An Configuration object.</returns>
         public static Configuration Load()
         {
-            Configuration config;
-            if (File.Exists(CONFIG_FILE))
+            var json = ConfigStorage.ReadWithFallback(CONFIG_FILE, logger.Warn);
+            if (json != null)
             {
                 try
                 {
-                    string configContent = File.ReadAllText(CONFIG_FILE);
-                    config = JsonConvert.DeserializeObject<Configuration>(configContent, new JsonSerializerSettings()
+                    ConfigStorage.UnprotectPasswords(json, logger.Warn);
+                    var config = json.ToObject<Configuration>(JsonSerializer.Create(new JsonSerializerSettings()
                     {
                         ObjectCreationHandling = ObjectCreationHandling.Replace
-                    });
-                    return config;
+                    }));
+                    if (config != null)
+                        return config;
                 }
-                catch (Exception e)
+                catch (JsonException e)
                 {
-                    if (!(e is FileNotFoundException))
-                        logger.LogUsefulException(e);
+                    logger.LogUsefulException(e);
                 }
             }
-            config = new Configuration();
-            return config;
+            return new Configuration();
         }
 
         /// <summary>
@@ -249,15 +251,12 @@ namespace Shadowsocks.Model
         {
             config.configs = SortByOnlineConfig(config.configs);
 
-            FileStream configFileStream = null;
-            StreamWriter configStreamWriter = null;
             try
             {
-                configFileStream = File.Open(CONFIG_FILE, FileMode.Create);
-                configStreamWriter = new StreamWriter(configFileStream);
-                var jsonString = JsonConvert.SerializeObject(config, Formatting.Indented);
-                configStreamWriter.Write(jsonString);
-                configStreamWriter.Flush();
+                var json = JObject.FromObject(config);
+                if (config.protectPasswords)
+                    ConfigStorage.ProtectPasswords(json);
+                ConfigStorage.WriteAtomically(CONFIG_FILE, json.ToString(Formatting.Indented));
                 // NLog
                 config.nLogConfig.SetLogLevel(config.isVerboseLogging ? verboseLogLevel : NLogConfig.LogLevel.Info);
                 NLogConfig.SaveXML(config.nLogConfig);
@@ -265,13 +264,6 @@ namespace Shadowsocks.Model
             catch (Exception e)
             {
                 logger.LogUsefulException(e);
-            }
-            finally
-            {
-                if (configStreamWriter != null)
-                    configStreamWriter.Dispose();
-                if (configFileStream != null)
-                    configFileStream.Dispose();
             }
         }
 

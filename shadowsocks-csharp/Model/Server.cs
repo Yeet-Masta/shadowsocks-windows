@@ -14,6 +14,8 @@ namespace Shadowsocks.Model
     [Serializable]
     public class Server
     {
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+
         public const string DefaultMethod = "chacha20-ietf-poly1305";
         public const int DefaultPort = 8388;
 
@@ -244,6 +246,10 @@ namespace Shadowsocks.Model
                 {
                     server.plugin_opts = pluginParts[1] ?? "";
                 }
+
+                // ss:// links come from untrusted places (clipboard, QR codes, web links).
+                var warning = PluginPolicy.SanitizeUntrusted(server);
+                if (warning != null) logger.Warn(warning);
 
                 return server;
             }

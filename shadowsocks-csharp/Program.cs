@@ -14,6 +14,7 @@ using NLog;
 using ReactiveUI;
 using Shadowsocks.Controller;
 using Shadowsocks.Controller.Hotkeys;
+using Shadowsocks.Model;
 using Shadowsocks.Util;
 using Shadowsocks.View;
 using Splat;
@@ -131,6 +132,13 @@ namespace Shadowsocks
 #endif
             MainController = new ShadowsocksController();
             MenuController = new MenuViewController(MainController);
+
+            if (ConfigStorage.UndecryptablePasswords > 0)
+            {
+                MessageBox.Show(
+                    I18N.GetString("Some server passwords could not be decrypted, probably because the configuration was copied from another PC or Windows user. Please enter them again."),
+                    "Shadowsocks", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
 
             HotKeys.Init(MainController);
             MainController.Start();

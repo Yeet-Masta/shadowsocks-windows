@@ -11,17 +11,28 @@ namespace Shadowsocks.Controller.Service
 {
     public class OnlineConfigResolver
     {
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+
         public static async Task<List<Server>> GetOnline(string url)
         {
+            // Subscriptions carry passwords and plugin settings: never fetch them in the clear.
+            if (!IsAllowedUrl(url))
+                throw new InvalidOperationException($"Online config must use https:// ({url}).");
+
             var httpClient = Program.MainController.GetHttpClient();
             string server_json = await httpClient.GetStringAsync(url);
-            var servers = server_json.GetServers();
+            var servers = server_json.GetServers().ToList();
             foreach (var server in servers)
             {
                 server.group = url;
+                var warning = PluginPolicy.SanitizeUntrusted(server);
+                if (warning != null) logger.Warn(warning);
             }
-            return servers.ToList();
+            return servers;
         }
+
+        public static bool IsAllowedUrl(string url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
     }
 
     internal static class OnlineConfigResolverEx

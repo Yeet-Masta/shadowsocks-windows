@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
@@ -21,8 +22,12 @@ namespace Shadowsocks.Controller
         private readonly Logger logger;
         private readonly HttpClient httpClient;
 
-        // https://developer.github.com/v3/repos/releases/
-        private const string UpdateURL = "https://api.github.com/repos/shadowsocks/shadowsocks-windows/releases";
+        // The GitHub repository whose releases are offered as updates ("owner/name").
+        // A fork should change this to its own repository.
+        public const string UpdateRepository = "shadowsocks/shadowsocks-windows";
+
+        // https://docs.github.com/en/rest/releases/releases
+        private const string UpdateURL = "https://api.github.com/repos/" + UpdateRepository + "/releases";
 
         private Configuration _config;
         private Window versionUpdatePromptWindow;
@@ -125,28 +130,53 @@ namespace Shadowsocks.Controller
         {
             try
             {
-                var assets = (JArray)_releaseObject["assets"];
-                // download all assets
-                foreach (JObject asset in assets)
+                var assets = ((JArray)_releaseObject["assets"]).OfType<JObject>().ToList();
+                var zipAsset = assets.FirstOrDefault(a => ((string)a["name"] ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+                if (zipAsset == null)
+                    throw new InvalidOperationException("The release has no .zip file.");
+
+                var zipName = Path.GetFileName((string)zipAsset["name"]);
+                var zipPath = Utils.GetTempPath(zipName);
+                await DownloadAsync((string)zipAsset["browser_download_url"], zipPath);
+
+                // Find the expected SHA-256: GitHub's asset digest, else the release's .hash file.
+                var expected = UpdateVerifier.DigestFromAsset(zipAsset);
+                if (expected == null)
                 {
-                    var filename = (string)asset["name"];
-                    var browser_download_url = (string)asset["browser_download_url"];
-                    var response = await httpClient.GetAsync(browser_download_url);
-                    using (var downloadedFileStream = File.Create(Utils.GetTempPath(filename)))
-                        await response.Content.CopyToAsync(downloadedFileStream);
-                    logger.Info($"Downloaded {filename}.");
-                    // store .zip filename
-                    if (filename.EndsWith(".zip"))
-                        NewReleaseZipFilename = filename;
+                    var hashAsset = assets.FirstOrDefault(a => (string)a["name"] == zipName + ".hash");
+                    if (hashAsset != null)
+                        expected = UpdateVerifier.DigestFromHashFile(await httpClient.GetStringAsync((string)hashAsset["browser_download_url"]));
                 }
-                logger.Info("Finished downloading.");
+
+                if (!UpdateVerifier.Matches(zipPath, expected))
+                {
+                    File.Delete(zipPath);
+                    var reason = expected == null ? "the release publishes no SHA-256 for it" : "its SHA-256 does not match the published value";
+                    logger.Error($"Rejected update {zipName}: {reason}.");
+                    MessageBox.Show($"The downloaded update was rejected because {reason}. Please download it manually from GitHub.",
+                        "Shadowsocks", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                NewReleaseZipFilename = zipName;
+                logger.Info($"Downloaded and verified {zipName} (SHA-256 {expected}).");
                 // notify user
                 CloseVersionUpdatePromptWindow();
-                Process.Start("explorer.exe", $"/select, \"{Utils.GetTempPath(NewReleaseZipFilename)}\"");
+                Process.Start("explorer.exe", $"/select, \"{zipPath}\"");
             }
             catch (Exception e)
             {
                 logger.LogUsefulException(e);
+            }
+        }
+
+        private async Task DownloadAsync(string url, string path)
+        {
+            using (var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                response.EnsureSuccessStatusCode();
+                using (var file = File.Create(path))
+                    await response.Content.CopyToAsync(file);
             }
         }
 

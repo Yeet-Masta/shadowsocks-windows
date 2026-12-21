@@ -3,6 +3,7 @@ using ReactiveUI.Fody.Helpers;
 using ReactiveUI.Validation.Extensions;
 using ReactiveUI.Validation.Helpers;
 using Shadowsocks.Controller;
+using Shadowsocks.Controller.Service;
 using Shadowsocks.Localization;
 using Shadowsocks.Model;
 using Shadowsocks.View;
@@ -29,11 +30,10 @@ namespace Shadowsocks.ViewModels
             SelectedSource = "";
             Address = "";
 
-            // TODO in v5: if http:// show warning as materialDesign:HintAssist.HelperText
             AddressRule = this.ValidationRule(
                 viewModel => viewModel.Address,
-                address => address.StartsWith("http://"),
-                "Warning: getting online configuration from plain HTTP sources is NOT secure!");
+                address => string.IsNullOrEmpty(address) || OnlineConfigResolver.IsAllowedUrl(address),
+                "Online configuration must use https:// (plain HTTP can be tampered with).");
 
             var canUpdateCopyRemove = this.WhenAnyValue(
                 x => x.SelectedSource,
@@ -43,8 +43,7 @@ namespace Shadowsocks.ViewModels
                 count => count > 0);
             var canAdd = this.WhenAnyValue(
                 x => x.Address,
-                address => Uri.IsWellFormedUriString(address, UriKind.Absolute) &&
-                (address.StartsWith("https://") || address.StartsWith("http://")));
+                address => OnlineConfigResolver.IsAllowedUrl(address));
 
             Update = ReactiveCommand.CreateFromTask(() => _controller.UpdateOnlineConfig(SelectedSource), canUpdateCopyRemove);
             UpdateAll = ReactiveCommand.CreateFromTask(_controller.UpdateAllOnlineConfig, canUpdateAll);

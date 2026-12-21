@@ -33,8 +33,18 @@ namespace Shadowsocks.Controller.Service
                 return null;
             }
 
+            var appDirectory = Program.WorkingDirectory ?? Environment.CurrentDirectory;
+            var pluginPath = PluginPolicy.ResolvePluginPath(server.plugin, appDirectory);
+            if (pluginPath == null)
+            {
+                throw new FileNotFoundException(
+                    I18N.GetString("Cannot find the plugin program file") +
+                    $" \"{server.plugin}\". Put the plugin next to Shadowsocks.exe (or in its \"plugins\" folder), or enter its full path.",
+                    server.plugin);
+            }
+
             return new Sip003Plugin(
-                server.plugin,
+                pluginPath,
                 server.plugin_opts,
                 server.plugin_args,
                 server.server,
