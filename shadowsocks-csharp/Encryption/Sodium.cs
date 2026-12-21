@@ -12,7 +12,7 @@ namespace Shadowsocks.Encryption
     {
         private static Logger logger = LogManager.GetCurrentClassLogger();
 
-        private const string DLLNAME = "libsscrypto.dll";
+        private const string DLLNAME = "libsscrypto64.dll";
 
         private static bool _initialized = false;
         private static readonly object _initLock = new object();

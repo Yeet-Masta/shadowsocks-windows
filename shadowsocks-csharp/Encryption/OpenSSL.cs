@@ -16,7 +16,7 @@ namespace Shadowsocks.Encryption
     {
         private static Logger logger = LogManager.GetCurrentClassLogger();
 
-        private const string DLLNAME = "libsscrypto.dll";
+        private const string DLLNAME = "libsscrypto64.dll";
 
         public const int OPENSSL_ENCRYPT = 1;
         public const int OPENSSL_DECRYPT = 0;

@@ -48,9 +48,9 @@ environment:
   # my_secure_var1:
   #   secure: FW3tJ3fMncxvs58/ifSP7w==
   matrix:
-    - platform: x86
+    - platform: x64
       configuration: Debug
-    - platform: x86
+    - platform: x64
       configuration: Release
 
 # this is how to allow failing jobs in the matrix
