@@ -160,12 +160,10 @@ namespace Shadowsocks.Controller
             {
                 SystemProxy.Update(_config, true, null);
             }
-            Encryption.RNG.Close();
         }
 
         protected void Reload()
         {
-            Encryption.RNG.Reload();
             // some logic in configuration updated the config when saving, we need to read it again
             _config = Configuration.Load();
             Configuration.Process(ref _config);
@@ -219,6 +217,7 @@ namespace Shadowsocks.Controller
                 tcpRelay.OnInbound += UpdateInboundCounter;
                 tcpRelay.OnOutbound += UpdateOutboundCounter;
                 tcpRelay.OnFailed += (o, e) => GetCurrentStrategy()?.SetFailure(e.server);
+                tcpRelay.OnConnected += (o, e) => GetCurrentStrategy()?.UpdateLatency(e.server, e.latency);
 
                 UDPRelay udpRelay = new UDPRelay(this);
                 List<Listener.IService> services = new List<Listener.IService>

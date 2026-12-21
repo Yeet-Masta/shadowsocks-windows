@@ -4,6 +4,8 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
 using NLog;
 using Shadowsocks.Model;
 
@@ -35,9 +37,12 @@ namespace Shadowsocks.Controller
                 remoteEndPoint = new IPEndPoint(s.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
             }
             public Socket socket;
-            public byte[] buffer = new byte[4096];
+            // Large enough for any UDP datagram; services must copy what they keep.
+            public byte[] buffer = new byte[65536];
             public EndPoint remoteEndPoint;
         }
+
+        private static readonly TimeSpan FirstPacketTimeout = TimeSpan.FromSeconds(30);
 
         Configuration _config;
         bool _shareOverLAN;
@@ -83,10 +88,9 @@ namespace Shadowsocks.Controller
 
                 // Start an asynchronous socket to listen for connections.
                 logger.Info($"Shadowsocks started ({UpdateChecker.Version})");
-                logger.Debug(Encryption.EncryptorFactory.DumpRegisteredEncryptor());
-                _tcpSocket.BeginAccept(new AsyncCallback(AcceptCallback), _tcpSocket);
-                UDPState udpState = new UDPState(_udpSocket);
-                _udpSocket.BeginReceiveFrom(udpState.buffer, 0, udpState.buffer.Length, 0, ref udpState.remoteEndPoint, new AsyncCallback(RecvFromCallback), udpState);
+                logger.Debug("Encryption methods: " + string.Join(", ", Shadowsocks.Net.Crypto.CipherInfo.Names));
+                _ = AcceptLoopAsync(_tcpSocket);
+                _ = ReceiveFromLoopAsync(_udpSocket);
             }
             catch (SocketException)
             {
@@ -111,109 +115,90 @@ namespace Shadowsocks.Controller
             _services.ForEach(s => s.Stop());
         }
 
-        public void RecvFromCallback(IAsyncResult ar)
+        private async Task ReceiveFromLoopAsync(Socket socket)
         {
-            UDPState state = (UDPState)ar.AsyncState;
-            var socket = state.socket;
-            try
+            var state = new UDPState(socket);
+            while (true)
             {
-                int bytesRead = socket.EndReceiveFrom(ar, ref state.remoteEndPoint);
-                foreach (IService service in _services)
+                try
                 {
-                    if (service.Handle(state.buffer, bytesRead, socket, state))
+                    var r = await socket.ReceiveFromAsync(state.buffer, SocketFlags.None, state.remoteEndPoint).ConfigureAwait(false);
+                    state.remoteEndPoint = r.RemoteEndPoint;
+                    foreach (IService service in _services)
                     {
-                        break;
+                        if (service.Handle(state.buffer, r.ReceivedBytes, socket, state))
+                        {
+                            break;
+                        }
                     }
                 }
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                logger.Debug(ex);
-            }
-            finally
-            {
-                try
-                {
-                    socket.BeginReceiveFrom(state.buffer, 0, state.buffer.Length, 0, ref state.remoteEndPoint, new AsyncCallback(RecvFromCallback), state);
-                }
                 catch (ObjectDisposedException)
                 {
-                    // do nothing
+                    return; // listener stopped
                 }
-                catch (Exception)
+                catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionReset || e.SocketErrorCode == SocketError.MessageSize)
                 {
-                }
-            }
-        }
-
-        public void AcceptCallback(IAsyncResult ar)
-        {
-            Socket listener = (Socket)ar.AsyncState;
-            try
-            {
-                Socket conn = listener.EndAccept(ar);
-
-                byte[] buf = new byte[4096];
-                object[] state = new object[] {
-                    conn,
-                    buf
-                };
-
-                conn.BeginReceive(buf, 0, buf.Length, 0,
-                    new AsyncCallback(ReceiveCallback), state);
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception e)
-            {
-                logger.LogUsefulException(e);
-            }
-            finally
-            {
-                try
-                {
-                    listener.BeginAccept(
-                        new AsyncCallback(AcceptCallback),
-                        listener);
-                }
-                catch (ObjectDisposedException)
-                {
-                    // do nothing
+                    // ICMP port unreachable from an earlier send, or an oversized datagram: keep listening.
+                    logger.Debug(e);
                 }
                 catch (Exception e)
                 {
+                    if (socket.SafeHandle.IsClosed) return;
                     logger.LogUsefulException(e);
                 }
             }
         }
 
-        private void ReceiveCallback(IAsyncResult ar)
+        private async Task AcceptLoopAsync(Socket listener)
         {
-            object[] state = (object[])ar.AsyncState;
+            while (true)
+            {
+                Socket conn;
+                try
+                {
+                    conn = await listener.AcceptAsync().ConfigureAwait(false);
+                }
+                catch (ObjectDisposedException)
+                {
+                    return; // listener stopped
+                }
+                catch (SocketException e)
+                {
+                    if (listener.SafeHandle.IsClosed) return;
+                    logger.LogUsefulException(e);
+                    continue;
+                }
+                _ = DispatchAsync(conn);
+            }
+        }
 
-            Socket conn = (Socket)state[0];
-            byte[] buf = (byte[])state[1];
+        /// <summary>Reads the first bytes of a connection and hands it to the first service that accepts it.</summary>
+        private async Task DispatchAsync(Socket conn)
+        {
+            byte[] buf = new byte[4096];
             try
             {
-                int bytesRead = conn.EndReceive(ar);
-                if (bytesRead <= 0) goto Shutdown;
-                foreach (IService service in _services)
+                using (var timeout = new CancellationTokenSource(FirstPacketTimeout))
                 {
-                    if (service.Handle(buf, bytesRead, conn, null))
+                    int bytesRead = await conn.ReceiveAsync(buf, SocketFlags.None, timeout.Token).ConfigureAwait(false);
+                    if (bytesRead > 0)
                     {
-                        return;
+                        foreach (IService service in _services)
+                        {
+                            if (service.Handle(buf, bytesRead, conn, null))
+                            {
+                                return;
+                            }
+                        }
                     }
                 }
-                Shutdown:
-                // no service found for this
-                if (conn.ProtocolType == ProtocolType.Tcp)
-                {
-                    conn.Close();
-                }
+                // No service wants it (or the client sent nothing).
+                conn.Close();
+            }
+            catch (OperationCanceledException)
+            {
+                logger.Debug("Closing connection that sent nothing.");
+                conn.Close();
             }
             catch (Exception e)
             {

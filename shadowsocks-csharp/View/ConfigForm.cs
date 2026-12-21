@@ -34,6 +34,9 @@ namespace Shadowsocks.View
                 "aes-128-gcm",
                 "chacha20-ietf-poly1305",
                 "xchacha20-ietf-poly1305",
+                "2022-blake3-aes-128-gcm",
+                "2022-blake3-aes-256-gcm",
+                "2022-blake3-chacha20-poly1305",
             };
             public static EncryptionMethod[] AllMethods
             {
@@ -90,6 +93,7 @@ namespace Shadowsocks.View
             Font = SystemFonts.MessageBoxFont;
             InitializeComponent();
             EncryptionSelect.Items.AddRange(EncryptionMethod.AllMethods);
+            AddPasswordGenerator();
 
             PerformLayout();
 
@@ -101,6 +105,57 @@ namespace Shadowsocks.View
             controller.ConfigChanged += Controller_ConfigChanged;
 
             LoadCurrentConfiguration();
+        }
+
+        /// <summary>Puts a "Generate" link next to "Show password" (row 3 of the editor grid).</summary>
+        private void AddPasswordGenerator()
+        {
+            var generate = new LinkLabel
+            {
+                Text = I18N.GetString("Generate"),
+                AutoSize = true,
+                Margin = new Padding(12, 6, 3, 3),
+            };
+            toolTip1.SetToolTip(generate, I18N.GetString("Create a strong random password (a base64 key for 2022 methods). The server must use the same one."));
+            generate.LinkClicked += (s, e) =>
+            {
+                var method = (EncryptionSelect.SelectedItem as EncryptionMethod)?.name ?? Server.DefaultMethod;
+                if (method == "none" || method == "plain") method = Server.DefaultMethod;
+                PasswordTextBox.Text = Shadowsocks.Net.Crypto.ServerKey.GeneratePassword(method);
+                ShowPasswdCheckBox.Checked = true;
+            };
+
+            var cell = tableLayoutPanel1.GetPositionFromControl(ShowPasswdCheckBox);
+            tableLayoutPanel1.Controls.Remove(ShowPasswdCheckBox);
+            var row = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = Padding.Empty,
+                Dock = DockStyle.Fill,
+            };
+            row.Controls.Add(ShowPasswdCheckBox);
+            row.Controls.Add(generate);
+            tableLayoutPanel1.Controls.Add(row, cell.Column, cell.Row);
+        }
+
+        // Passwords the user already chose to keep despite the weak-password warning.
+        private readonly HashSet<string> _acceptedWeakPasswords = new HashSet<string>();
+
+        /// <summary>
+        /// Classic methods derive the key from the password with one unsalted MD5 pass, so short
+        /// or simple passwords can be brute-forced from captured traffic.
+        /// </summary>
+        private static bool IsWeakPassword(string password)
+        {
+            if (password.Length < 12) return true;
+            int classes = 0;
+            if (password.Any(char.IsLower)) classes++;
+            if (password.Any(char.IsUpper)) classes++;
+            if (password.Any(char.IsDigit)) classes++;
+            if (password.Any(c => !char.IsLetterOrDigit(c))) classes++;
+            return password.Length < 20 && classes < 3 || password.Distinct().Count() < 6;
         }
 
         private void UpdateTexts()
@@ -324,6 +379,38 @@ namespace Shadowsocks.View
             }
             else
             {
+                string method = (EncryptionSelect.SelectedItem as EncryptionMethod)?.name ?? Server.DefaultMethod;
+                string problem = Shadowsocks.Net.Crypto.ServerKey.Validate(method, outPassword);
+                if (problem != null)
+                {
+                    if (isChange && !isSave && !isCopy)
+                    {
+                        var result = MessageBox.Show(problem + Environment.NewLine + I18N.GetString("Cannot automatically save or discard changes"),
+                            I18N.GetString("Auto save failed"), MessageBoxButtons.OKCancel);
+                        if (result == DialogResult.Cancel) return false;
+                        password = _modifiedConfiguration.configs[_lastSelectedIndex].password;
+                        return true;
+                    }
+                    MessageBox.Show(problem + Environment.NewLine + I18N.GetString("Use \"Generate\" to create a valid key."),
+                        I18N.GetString("Operation failure"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    PasswordTextBox.Focus();
+                    return false;
+                }
+                bool classic = !method.StartsWith("2022-") && method != "none" && method != "plain";
+                if (isSave && classic && IsWeakPassword(outPassword) && !_acceptedWeakPasswords.Contains(outPassword))
+                {
+                    var answer = MessageBox.Show(
+                        I18N.GetString("This password is weak. With this encryption method the key is derived from the password without a salt, so traffic recorded by someone can be decrypted if they guess it.") +
+                        Environment.NewLine + Environment.NewLine +
+                        I18N.GetString("Use a long random password (\"Generate\") or a 2022-blake3 method. Keep this password anyway?"),
+                        I18N.GetString("Weak password"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                    if (answer != DialogResult.Yes)
+                    {
+                        PasswordTextBox.Focus();
+                        return false;
+                    }
+                    _acceptedWeakPasswords.Add(outPassword);
+                }
                 password = outPassword;
             }
             return true;

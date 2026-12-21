@@ -88,14 +88,22 @@ namespace Shadowsocks.Model
             }
             else
             {
-                // SIP002
-                string parts = $"{method}:{password}";
-                string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(parts));
-                string websafeBase64 = base64.Replace('+', '-').Replace('/', '_').TrimEnd('=');
+                // SIP002. Shadowsocks 2022 links must carry percent-encoded "method:password", not base64.
+                string userInfo;
+                if (method != null && method.StartsWith("2022-", StringComparison.OrdinalIgnoreCase))
+                {
+                    userInfo = Uri.EscapeDataString(method) + ":" + Uri.EscapeDataString(password ?? "");
+                }
+                else
+                {
+                    string parts = $"{method}:{password}";
+                    string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(parts));
+                    userInfo = base64.Replace('+', '-').Replace('/', '_').TrimEnd('=');
+                }
 
                 url = string.Format(
                     "{0}@{1}:{2}/",
-                    websafeBase64,
+                    userInfo,
                     FormalHostName,
                     server_port
                     );
@@ -214,20 +222,31 @@ namespace Shadowsocks.Model
                     server_port = parsedUrl.Port,
                 };
 
-                // parse base64 UserInfo
-                string rawUserInfo = parsedUrl.GetComponents(UriComponents.UserInfo, UriFormat.Unescaped);
-                string base64 = rawUserInfo.Replace('-', '+').Replace('_', '/');    // Web-safe base64 to normal base64
-                string userInfo = "";
-                try
+                // UserInfo is either web-safe base64 of "method:password" or, as SIP002 requires for
+                // Shadowsocks 2022, percent-encoded "method:password" (a literal ':' tells them apart).
+                string escapedUserInfo = parsedUrl.GetComponents(UriComponents.UserInfo, UriFormat.UriEscaped);
+                string[] userInfoParts;
+                if (escapedUserInfo.Contains(':'))
                 {
-                    userInfo = Encoding.UTF8.GetString(Convert.FromBase64String(
-                    base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '=')));
+                    userInfoParts = escapedUserInfo.Split(new char[] { ':' }, 2)
+                        .Select(Uri.UnescapeDataString).ToArray();
                 }
-                catch (FormatException)
+                else
                 {
-                    return null;
+                    string rawUserInfo = Uri.UnescapeDataString(escapedUserInfo);
+                    string base64 = rawUserInfo.Replace('-', '+').Replace('_', '/');    // Web-safe base64 to normal base64
+                    string userInfo;
+                    try
+                    {
+                        userInfo = Encoding.UTF8.GetString(Convert.FromBase64String(
+                        base64.PadRight(base64.Length + (4 - base64.Length % 4) % 4, '=')));
+                    }
+                    catch (FormatException)
+                    {
+                        return null;
+                    }
+                    userInfoParts = userInfo.Split(new char[] { ':' }, 2);
                 }
-                string[] userInfoParts = userInfo.Split(new char[] { ':' }, 2);
                 if (userInfoParts.Length != 2)
                 {
                     return null;

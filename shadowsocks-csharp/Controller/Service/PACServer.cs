@@ -1,5 +1,4 @@
-﻿using Shadowsocks.Encryption;
-using Shadowsocks.Model;
+﻿using Shadowsocks.Model;
 using Shadowsocks.Util;
 using System;
 using System.Net;
@@ -23,7 +22,7 @@ namespace Shadowsocks.Controller
                 if (string.IsNullOrEmpty(_cachedPacSecret))
                 {
                     var rd = new byte[32];
-                    RNG.GetBytes(rd);
+                    System.Security.Cryptography.RandomNumberGenerator.Fill(rd);
                     _cachedPacSecret = Base64Url(rd);
                 }
                 return _cachedPacSecret;
@@ -178,7 +177,7 @@ Connection: Close
 
 ";
                 byte[] response = Encoding.UTF8.GetBytes(responseHead + pacContent);
-                socket.BeginSend(response, 0, response.Length, 0, new AsyncCallback(SendCallback), socket);
+                _ = SendAndCloseAsync(socket, response);
             }
             catch (Exception e)
             {
@@ -187,15 +186,23 @@ Connection: Close
             }
         }
 
-        private void SendCallback(IAsyncResult ar)
+        private static async System.Threading.Tasks.Task SendAndCloseAsync(Socket conn, byte[] response)
         {
-            Socket conn = (Socket)ar.AsyncState;
             try
             {
+                int sent = 0;
+                while (sent < response.Length)
+                    sent += await conn.SendAsync(response.AsMemory(sent), SocketFlags.None).ConfigureAwait(false);
                 conn.Shutdown(SocketShutdown.Send);
             }
-            catch
-            { }
+            catch (Exception e) when (e is SocketException || e is ObjectDisposedException)
+            {
+                logger.Debug(e.Message);
+            }
+            finally
+            {
+                conn.Close(5); // let the response drain, then release the socket
+            }
         }
 
 

@@ -236,6 +236,31 @@ namespace Shadowsocks.Test
             }
         }
 
+        [TestMethod]
+        public void Ss2022UrlsUsePercentEncodedUserInfo()
+        {
+            // SIP002: 2022 methods carry "method:password" percent-encoded, never base64.
+            const string key = "AAECAwQFBgcICQoLDA0ODw==";
+            var server = new Server { server = "example.com", server_port = 8388, method = "2022-blake3-aes-128-gcm", password = key };
+            string url = server.GetURL();
+            Assert.AreEqual("ss://2022-blake3-aes-128-gcm:AAECAwQFBgcICQoLDA0ODw%3D%3D@example.com:8388/", url);
+
+            var parsed = Server.ParseURL(url);
+            Assert.AreEqual("2022-blake3-aes-128-gcm", parsed.method);
+            Assert.AreEqual(key, parsed.password);
+            Assert.AreEqual("example.com", parsed.server);
+            Assert.AreEqual(8388, parsed.server_port);
+
+            // Multi-user iPSK:uPSK keeps its inner ':' (split only at the first one).
+            var multi = Server.ParseURL("ss://2022-blake3-aes-128-gcm:" + Uri.EscapeDataString(key + ":" + key) + "@1.2.3.4:1#m");
+            Assert.AreEqual(key + ":" + key, multi.password);
+
+            // Base64 links still work.
+            var classic = Server.ParseURL("ss://YWVzLTI1Ni1nY206dGVzdA@192.168.100.1:8888#x");
+            Assert.AreEqual("aes-256-gcm", classic.method);
+            Assert.AreEqual("test", classic.password);
+        }
+
         private static void RunGenerateShadowsocksUrlTest(IReadOnlyDictionary<string, Server> testCases)
         {
             foreach (var testCase in testCases)
