@@ -1,10 +1,8 @@
 ﻿using NLog;
 using Shadowsocks.Controller;
-using Shadowsocks.Localization;
 using Shadowsocks.Model;
 using Shadowsocks.Properties;
 using Shadowsocks.Util;
-using Shadowsocks.Views;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -12,8 +10,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
-using System.Windows.Forms.Integration;
-using System.Windows.Threading;
 using ZXing;
 using ZXing.Common;
 using ZXing.QrCode;
@@ -33,40 +29,55 @@ namespace Shadowsocks.View
         private bool _isStartupCheck;
         private string _urlToOpen;
 
-        private ContextMenu contextMenu1;
-        private MenuItem disableItem;
-        private MenuItem AutoStartupItem;
-        private MenuItem ProtocolHandlerItem;
-        private MenuItem ShareOverLANItem;
-        private MenuItem SeperatorItem;
-        private MenuItem ConfigItem;
-        private MenuItem ServersItem;
-        private MenuItem globalModeItem;
-        private MenuItem PACModeItem;
-        private MenuItem localPACItem;
-        private MenuItem onlinePACItem;
-        private MenuItem editLocalPACItem;
-        private MenuItem updateFromGeositeItem;
-        private MenuItem editGFWUserRuleItem;
-        private MenuItem editOnlinePACItem;
-        private MenuItem secureLocalPacUrlToggleItem;
-        private MenuItem regenerateLocalPacOnUpdateItem;
-        private MenuItem autoCheckUpdatesToggleItem;
-        private MenuItem checkPreReleaseToggleItem;
-        private MenuItem proxyItem;
-        private MenuItem hotKeyItem;
-        private MenuItem VerboseLoggingToggleItem;
-        private MenuItem ShowPluginOutputToggleItem;
-        private MenuItem WriteI18NFileItem;
-        private MenuItem onlineConfigItem;
+        private ContextMenuStrip contextMenu1;
+        private ToolStripMenuItem disableItem;
+        private ToolStripMenuItem AutoStartupItem;
+        private ToolStripMenuItem ProtocolHandlerItem;
+        private ToolStripMenuItem ShareOverLANItem;
+        private ToolStripSeparator SeperatorItem;
+        private ToolStripMenuItem ConfigItem;
+        private ToolStripMenuItem ServersItem;
+        private ToolStripMenuItem globalModeItem;
+        private ToolStripMenuItem PACModeItem;
+        private ToolStripMenuItem localPACItem;
+        private ToolStripMenuItem onlinePACItem;
+        private ToolStripMenuItem editLocalPACItem;
+        private ToolStripMenuItem updateFromGeositeItem;
+        private ToolStripMenuItem editGFWUserRuleItem;
+        private ToolStripMenuItem editOnlinePACItem;
+        private ToolStripMenuItem secureLocalPacUrlToggleItem;
+        private ToolStripMenuItem regenerateLocalPacOnUpdateItem;
+        private ToolStripMenuItem autoCheckUpdatesToggleItem;
+        private ToolStripMenuItem checkPreReleaseToggleItem;
+        private ToolStripMenuItem proxyItem;
+        private ToolStripMenuItem hotKeyItem;
+        private ToolStripMenuItem VerboseLoggingToggleItem;
+        private ToolStripMenuItem ShowPluginOutputToggleItem;
+        private ToolStripMenuItem WriteI18NFileItem;
+        private ToolStripMenuItem onlineConfigItem;
 
         private ConfigForm configForm;
         private LogForm logForm;
 
-        private System.Windows.Window serverSharingWindow;
-        private System.Windows.Window hotkeysWindow;
-        private System.Windows.Window forwardProxyWindow;
-        private System.Windows.Window onlineConfigWindow;
+        private ServerSharingForm serverSharingForm;
+        private HotkeySettingsForm hotkeysForm;
+        private ForwardProxyForm forwardProxyForm;
+        private OnlineConfigForm onlineConfigForm;
+
+        /// <summary>The application icon, for windows that want it.</summary>
+        public Icon AppIcon => icon;
+
+        /// <summary>Shows a single instance of a tool window, creating it if needed.</summary>
+        private static void ShowSingle<T>(ref T form, Func<T> create) where T : Form
+        {
+            if (form == null || form.IsDisposed)
+            {
+                form = create();
+                form.Show();
+            }
+            if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+            form.Activate();
+        }
 
         // color definition for icon color transformation
         private readonly Color colorMaskBlue = Color.FromArgb(255, 25, 125, 191);
@@ -95,7 +106,7 @@ namespace Shadowsocks.View
             _notifyIcon = new NotifyIcon();
             UpdateTrayIconAndNotifyText();
             _notifyIcon.Visible = true;
-            _notifyIcon.ContextMenu = contextMenu1;
+            _notifyIcon.ContextMenuStrip = contextMenu1;
             _notifyIcon.BalloonTipClicked += notifyIcon1_BalloonTipClicked;
             _notifyIcon.MouseClick += notifyIcon1_Click;
             _notifyIcon.MouseDoubleClick += notifyIcon1_DoubleClick;
@@ -116,7 +127,7 @@ namespace Shadowsocks.View
             else if (config.autoCheckUpdate)
             {
                 _isStartupCheck = true;
-                Dispatcher.CurrentDispatcher.Invoke(() => updateChecker.CheckForVersionUpdate(3000));
+                _ = updateChecker.CheckForVersionUpdate(3000);
             }
         }
 
@@ -244,36 +255,37 @@ namespace Shadowsocks.View
 
         #region MenuItems and MenuGroups
 
-        private MenuItem CreateMenuItem(string text, EventHandler click)
+        private ToolStripMenuItem CreateMenuItem(string text, EventHandler click)
         {
-            return new MenuItem(I18N.GetString(text), click);
+            return new ToolStripMenuItem(I18N.GetString(text), null, click);
         }
 
-        private MenuItem CreateMenuGroup(string text, MenuItem[] items)
+        private ToolStripMenuItem CreateMenuGroup(string text, ToolStripItem[] items)
         {
-            return new MenuItem(I18N.GetString(text), items);
+            return new ToolStripMenuItem(I18N.GetString(text), null, items);
         }
 
         private void LoadMenu()
         {
-            this.contextMenu1 = new ContextMenu(new MenuItem[] {
-                CreateMenuGroup("System Proxy", new MenuItem[] {
+            this.contextMenu1 = new ContextMenuStrip();
+            this.contextMenu1.Items.AddRange(new ToolStripItem[] {
+                CreateMenuGroup("System Proxy", new ToolStripItem[] {
                     this.disableItem = CreateMenuItem("Disable", new EventHandler(this.EnableItem_Click)),
                     this.PACModeItem = CreateMenuItem("PAC", new EventHandler(this.PACModeItem_Click)),
                     this.globalModeItem = CreateMenuItem("Global", new EventHandler(this.GlobalModeItem_Click))
                 }),
-                this.ServersItem = CreateMenuGroup("Servers", new MenuItem[] {
-                    this.SeperatorItem = new MenuItem("-"),
+                this.ServersItem = CreateMenuGroup("Servers", new ToolStripItem[] {
+                    this.SeperatorItem = new ToolStripSeparator(),
                     this.ConfigItem = CreateMenuItem("Edit Servers...", new EventHandler(this.Config_Click)),
-                    new MenuItem("-"),
+                    new ToolStripSeparator(),
                     CreateMenuItem("Share Server Config...", new EventHandler(this.QRCodeItem_Click)),
                     CreateMenuItem("Scan QRCode from Screen...", new EventHandler(this.ScanQRCodeItem_Click)),
                     CreateMenuItem("Import URL from Clipboard...", new EventHandler(this.ImportURLItem_Click))
                 }),
-                CreateMenuGroup("PAC ", new MenuItem[] {
+                CreateMenuGroup("PAC ", new ToolStripItem[] {
                     this.localPACItem = CreateMenuItem("Local PAC", new EventHandler(this.LocalPACItem_Click)),
                     this.onlinePACItem = CreateMenuItem("Online PAC", new EventHandler(this.OnlinePACItem_Click)),
-                    new MenuItem("-"),
+                    new ToolStripSeparator(),
                     this.editLocalPACItem = CreateMenuItem("Edit Local PAC File...", new EventHandler(this.EditPACFileItem_Click)),
                     this.updateFromGeositeItem = CreateMenuItem("Update Local PAC from Geosite", new EventHandler(this.UpdatePACFromGeositeItem_Click)),
                     this.editGFWUserRuleItem = CreateMenuItem("Edit User Rule for Geosite...", new EventHandler(this.EditUserRuleFileForGeositeItem_Click)),
@@ -284,26 +296,26 @@ namespace Shadowsocks.View
                 }),
                 this.proxyItem = CreateMenuItem("Forward Proxy...", new EventHandler(this.proxyItem_Click)),
                 this.onlineConfigItem = CreateMenuItem("Online Config...", new EventHandler(this.OnlineConfig_Click)),
-                new MenuItem("-"),
+                new ToolStripSeparator(),
                 this.AutoStartupItem = CreateMenuItem("Start on Boot", new EventHandler(this.AutoStartupItem_Click)),
                 this.ProtocolHandlerItem = CreateMenuItem("Associate ss:// Links", new EventHandler(this.ProtocolHandlerItem_Click)),
                 this.ShareOverLANItem = CreateMenuItem("Allow other Devices to connect", new EventHandler(this.ShareOverLANItem_Click)),
-                new MenuItem("-"),
+                new ToolStripSeparator(),
                 this.hotKeyItem = CreateMenuItem("Edit Hotkeys...", new EventHandler(this.hotKeyItem_Click)),
-                CreateMenuGroup("Help", new MenuItem[] {
+                CreateMenuGroup("Help", new ToolStripItem[] {
                     CreateMenuItem("Show Logs...", new EventHandler(this.ShowLogItem_Click)),
                     this.VerboseLoggingToggleItem = CreateMenuItem( "Verbose Logging", new EventHandler(this.VerboseLoggingToggleItem_Click) ),
                     this.ShowPluginOutputToggleItem = CreateMenuItem("Show Plugin Output", new EventHandler(this.ShowPluginOutputToggleItem_Click)),
                     this.WriteI18NFileItem = CreateMenuItem("Write translation template",new EventHandler(WriteI18NFileItem_Click)),
-                    CreateMenuGroup("Updates...", new MenuItem[] {
+                    CreateMenuGroup("Updates...", new ToolStripItem[] {
                         CreateMenuItem("Check for Updates...", new EventHandler(this.checkUpdatesItem_Click)),
-                        new MenuItem("-"),
+                        new ToolStripSeparator(),
                         this.autoCheckUpdatesToggleItem = CreateMenuItem("Check for Updates at Startup", new EventHandler(this.autoCheckUpdatesToggleItem_Click)),
                         this.checkPreReleaseToggleItem = CreateMenuItem("Check Pre-release Version", new EventHandler(this.checkPreReleaseToggleItem_Click)),
                     }),
                     CreateMenuItem("About...", new EventHandler(this.AboutItem_Click)),
                 }),
-                new MenuItem("-"),
+                new ToolStripSeparator(),
                 CreateMenuItem("Quit", new EventHandler(this.Quit_Click))
             });
         }
@@ -464,7 +476,7 @@ namespace Shadowsocks.View
             if (config.firstRun)
                 return;
             _isStartupCheck = true;
-            Dispatcher.CurrentDispatcher.Invoke(() => updateChecker.CheckForVersionUpdate(3000));
+            _ = updateChecker.CheckForVersionUpdate(3000);
         }
 
         public void ShowLogForm_HotKey()
@@ -481,84 +493,14 @@ namespace Shadowsocks.View
             ShareOverLANItem.Checked = controller.GetCurrentConfiguration().shareOverLan;
         }
 
-        private void proxyItem_Click(object sender, EventArgs e)
-        {
-            if (forwardProxyWindow == null)
-            {
-                forwardProxyWindow = new System.Windows.Window()
-                {
-                    Title = LocalizationProvider.GetLocalizedValue<string>("ForwardProxy"),
-                    Height = 400,
-                    Width = 280,
-                    MinHeight = 400,
-                    MinWidth = 280,
-                    Content = new ForwardProxyView()
-                };
-                forwardProxyWindow.Closed += ForwardProxyWindow_Closed;
-                ElementHost.EnableModelessKeyboardInterop(forwardProxyWindow);
-                forwardProxyWindow.Show();
-            }
-            forwardProxyWindow.Activate();
-        }
+        private void proxyItem_Click(object sender, EventArgs e) =>
+            ShowSingle(ref forwardProxyForm, () => new ForwardProxyForm(controller));
 
-        private void ForwardProxyWindow_Closed(object sender, EventArgs e)
-        {
-            forwardProxyWindow = null;
-        }
+        private void OnlineConfig_Click(object sender, EventArgs e) =>
+            ShowSingle(ref onlineConfigForm, () => new OnlineConfigForm(controller));
 
-        public void CloseForwardProxyWindow() => forwardProxyWindow.Close();
-
-        private void OnlineConfig_Click(object sender, EventArgs e)
-        {
-            if (onlineConfigWindow == null)
-            {
-                onlineConfigWindow = new System.Windows.Window()
-                {
-                    Title = LocalizationProvider.GetLocalizedValue<string>("OnlineConfigDelivery"),
-                    Height = 510,
-                    Width = 480,
-                    MinHeight = 510,
-                    MinWidth = 480,
-                    Content = new OnlineConfigView()
-                };
-                onlineConfigWindow.Closed += OnlineConfigWindow_Closed;
-                ElementHost.EnableModelessKeyboardInterop(onlineConfigWindow);
-                onlineConfigWindow.Show();
-            }
-            onlineConfigWindow.Activate();
-        }
-
-        private void OnlineConfigWindow_Closed(object sender, EventArgs e)
-        {
-            onlineConfigWindow = null;
-        }
-
-        private void hotKeyItem_Click(object sender, EventArgs e)
-        {
-            if (hotkeysWindow == null)
-            {
-                hotkeysWindow = new System.Windows.Window()
-                {
-                    Title = LocalizationProvider.GetLocalizedValue<string>("Hotkeys"),
-                    Height = 260,
-                    Width = 320,
-                    MinHeight = 260,
-                    MinWidth = 320,
-                    Content = new HotkeysView()
-                };
-                hotkeysWindow.Closed += HotkeysWindow_Closed;
-                ElementHost.EnableModelessKeyboardInterop(hotkeysWindow);
-                hotkeysWindow.Show();
-            }
-            hotkeysWindow.Activate();
-        }
-
-        private void HotkeysWindow_Closed(object sender, EventArgs e)
-        {
-            hotkeysWindow = null;
-        }
-
-        public void CloseHotkeysWindow() => hotkeysWindow.Close();
+        private void hotKeyItem_Click(object sender, EventArgs e) =>
+            ShowSingle(ref hotkeysForm, () => new HotkeySettingsForm(controller));
 
         private void ShareOverLANItem_Click(object sender, EventArgs e)
         {
@@ -652,7 +594,7 @@ namespace Shadowsocks.View
 
         private void UpdateServersMenu()
         {
-            var items = ServersItem.MenuItems;
+            var items = ServersItem.DropDownItems;
             while (items[0] != SeperatorItem)
             {
                 items.RemoveAt(0);
@@ -660,15 +602,15 @@ namespace Shadowsocks.View
             int strategyCount = 0;
             foreach (var strategy in controller.GetStrategies())
             {
-                MenuItem item = new MenuItem(strategy.Name);
+                var item = new ToolStripMenuItem(strategy.Name);
                 item.Tag = strategy.ID;
                 item.Click += AStrategyItem_Click;
-                items.Add(strategyCount, item);
+                items.Insert(strategyCount, item);
                 strategyCount++;
             }
 
             // user wants a seperator item between strategy and servers menugroup
-            items.Add(strategyCount++, new MenuItem("-"));
+            items.Insert(strategyCount++, new ToolStripSeparator());
 
             int maxCount = 20;
             int serverCount = 0;
@@ -693,16 +635,16 @@ namespace Shadowsocks.View
                     {
                         var server = configuration.configs[i];
                         Configuration.CheckServer(server);
-                        var item = new MenuItem(server.ToString());
+                        var item = new ToolStripMenuItem(server.ToString());
                         item.Tag = i;
                         item.Click += AServerItem_Click;
-                        items.Add(strategyCount + serverCount, item);
+                        items.Insert(strategyCount + serverCount, item);
                         serverCount++;
                     }
                     
                     if (overflow)
                     {
-                        items.Add(strategyCount + serverCount, new MenuItem($"... more than {maxCount} (total {configuration.configs.Count})", Config_Click));
+                        items.Insert(strategyCount + serverCount, new ToolStripMenuItem($"... more than {maxCount} (total {configuration.configs.Count})", null, Config_Click));
                         break;
                     }
 
@@ -713,7 +655,7 @@ namespace Shadowsocks.View
                 }
             }
 
-            foreach (MenuItem item in items)
+            foreach (var item in items.OfType<ToolStripMenuItem>())
             {
                 if (item.Tag != null && (item.Tag.ToString() == configuration.index.ToString() || item.Tag.ToString() == configuration.strategy))
                 {
@@ -724,13 +666,13 @@ namespace Shadowsocks.View
 
         private void AServerItem_Click(object sender, EventArgs e)
         {
-            MenuItem item = (MenuItem)sender;
+            var item = (ToolStripMenuItem)sender;
             controller.SelectServerIndex((int)item.Tag);
         }
 
         private void AStrategyItem_Click(object sender, EventArgs e)
         {
-            MenuItem item = (MenuItem)sender;
+            var item = (ToolStripMenuItem)sender;
             controller.SelectStrategy((string)item.Tag);
         }
 
@@ -741,33 +683,12 @@ namespace Shadowsocks.View
 
         void openURLFromQRCode()
         {
-            Process.Start(_urlToOpen);
+            if (!Utils.OpenUrl(_urlToOpen))
+                MessageBox.Show(_urlToOpen, I18N.GetString("Shadowsocks"));
         }
 
-        private void QRCodeItem_Click(object sender, EventArgs e)
-        {
-            if (serverSharingWindow == null)
-            {
-                serverSharingWindow = new System.Windows.Window()
-                {
-                    Title = LocalizationProvider.GetLocalizedValue<string>("ServerSharing"),
-                    Height = 400,
-                    Width = 660,
-                    MinHeight = 400,
-                    MinWidth = 660,
-                    Content = new ServerSharingView()
-                };
-                serverSharingWindow.Closed += ServerSharingWindow_Closed;
-                ElementHost.EnableModelessKeyboardInterop(serverSharingWindow);
-                serverSharingWindow.Show();
-            }
-            serverSharingWindow.Activate();
-        }
-
-        private void ServerSharingWindow_Closed(object sender, EventArgs e)
-        {
-            serverSharingWindow = null;
-        }
+        private void QRCodeItem_Click(object sender, EventArgs e) =>
+            ShowSingle(ref serverSharingForm, () => new ServerSharingForm(controller));
 
         private void ScanQRCodeItem_Click(object sender, EventArgs e)
         {
@@ -995,7 +916,7 @@ namespace Shadowsocks.View
 
         private void AboutItem_Click(object sender, EventArgs e)
         {
-            Process.Start("https://github.com/shadowsocks/shadowsocks-windows");
+            Utils.OpenUrl("https://github.com/" + UpdateChecker.UpdateRepository);
         }
 
         #endregion

@@ -11,14 +11,11 @@ using System.Windows.Forms;
 using CommandLine;
 using Microsoft.Win32;
 using NLog;
-using ReactiveUI;
 using Shadowsocks.Controller;
 using Shadowsocks.Controller.Hotkeys;
 using Shadowsocks.Model;
 using Shadowsocks.Util;
 using Shadowsocks.View;
-using Splat;
-using WPFLocalizeExtension.Engine;
 
 namespace Shadowsocks
 {
@@ -35,7 +32,7 @@ namespace Shadowsocks
         public static readonly string ExecutablePath = Process.GetCurrentProcess().MainModule?.FileName;
         public static readonly string WorkingDirectory = Path.GetDirectoryName(ExecutablePath);
 
-        private static readonly Mutex mutex = new Mutex(true, $"Shadowsocks_{ExecutablePath.GetHashCode()}");
+        private static readonly Mutex mutex = new Mutex(true, $"Shadowsocks_{Util.LegacyStringHash.Compute(ExecutablePath)}");
 
         /// <summary>
         /// 应用程序的主入口点。
@@ -75,9 +72,6 @@ namespace Shadowsocks
             // todo: initialize the NLog configuartion
             Model.NLogConfig.TouchAndApplyNLogConfig();
 
-            // .NET Framework 4.7.2 on Win7 compatibility
-            ServicePointManager.SecurityProtocol |=
-                SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
             #endregion
 
             #region Compactibility Check
@@ -86,17 +80,6 @@ namespace Shadowsocks
             {
                 MessageBox.Show(I18N.GetString("Unsupported operating system, use Windows Vista at least."),
                 "Shadowsocks Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-
-            // Check .NET Framework version
-            if (!Utils.IsSupportedRuntimeVersion())
-            {
-                if (DialogResult.OK == MessageBox.Show(I18N.GetString("Unsupported .NET Framework, please update to {0} or later.", "4.8"),
-                "Shadowsocks Error", MessageBoxButtons.OKCancel, MessageBoxIcon.Error))
-                {
-                    Process.Start("https://dotnet.microsoft.com/download/dotnet-framework/net48");
-                }
                 return;
             }
             #endregion
@@ -109,20 +92,15 @@ namespace Shadowsocks
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
             Application.ApplicationExit += Application_ApplicationExit;
             SystemEvents.PowerModeChanged += SystemEvents_PowerModeChanged;
+            // Same behaviour as the old <dpiAware>true</dpiAware> manifest entry.
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             AutoStartup.RegisterForRestart(true);
             #endregion
 
-            // We would use this in v5.
-            // Parameters would have to be dropped from views' constructors (VersionUpdatePromptView)
-            //Locator.CurrentMutable.RegisterViewsForViewModels(Assembly.GetCallingAssembly());
-
-            // Workaround for hosting WPF controls in a WinForms app.
-            // We have to manually set the culture for the LocalizeDictionary instance.
-            // https://stackoverflow.com/questions/374518/localizing-a-winforms-application-with-embedded-wpf-user-controls
-            // https://stackoverflow.com/questions/14668640/wpf-localize-extension-translate-window-at-run-time
-            LocalizeDictionary.Instance.Culture = Thread.CurrentThread.CurrentCulture;
+            // Strings.resx follows the UI culture.
+            Localization.Strings.Culture = Thread.CurrentThread.CurrentUICulture;
 
 #if DEBUG
             // truncate privoxy log file while debugging

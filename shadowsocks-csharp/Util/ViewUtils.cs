@@ -22,15 +22,14 @@ namespace Shadowsocks.Util
             return children.SelectMany(GetChildControls<TControl>).Concat(children);
         }
 
-        public static IEnumerable<MenuItem> GetMenuItems(Menu m)
+        /// <summary>All menu items in a menu tree (children before parents).</summary>
+        public static IEnumerable<ToolStripItem> GetMenuItems(ToolStripItemCollection items)
         {
-            if (m?.MenuItems == null || m.MenuItems.Count == 0) return Enumerable.Empty<MenuItem>();
-            var children = new List<MenuItem>();
-            foreach (var item in m.MenuItems)
-            {
-                children.Add((MenuItem)item);
-            }
-            return children.SelectMany(GetMenuItems).Concat(children);
+            if (items == null || items.Count == 0) return Enumerable.Empty<ToolStripItem>();
+            var children = items.Cast<ToolStripItem>().Where(i => !(i is ToolStripSeparator)).ToList();
+            return children
+                .SelectMany(i => i is ToolStripDropDownItem d ? GetMenuItems(d.DropDownItems) : Enumerable.Empty<ToolStripItem>())
+                .Concat(children);
         }
 
         // Workaround NotifyIcon's 63 chars limit

@@ -16,7 +16,6 @@ using Shadowsocks.Controller.Service;
 using Shadowsocks.Controller.Strategy;
 using Shadowsocks.Model;
 using Shadowsocks.Util;
-using WPFLocalizeExtension.Engine;
 
 namespace Shadowsocks.Controller
 {
@@ -173,7 +172,7 @@ namespace Shadowsocks.Controller
 
             NLogConfig.LoadConfiguration();
 
-            logger.Info($"WPF Localization Extension|Current culture: {LocalizeDictionary.CurrentCulture}");
+            logger.Info($"Current UI culture: {System.Globalization.CultureInfo.CurrentUICulture}");
 
             // set User-Agent for httpClient
             try

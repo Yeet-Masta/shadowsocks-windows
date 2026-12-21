@@ -265,7 +265,7 @@ namespace Shadowsocks.Test
         static bool _TryReadIntPtr32(IntPtr hProcess, IntPtr ptr, out IntPtr readPtr)
         {
             bool result;
-            RuntimeHelpers.PrepareConstrainedRegions();
+
             try
             {
             }
@@ -293,7 +293,7 @@ namespace Shadowsocks.Test
         static bool _TryReadIntPtr(IntPtr hProcess, IntPtr ptr, out IntPtr readPtr)
         {
             bool result;
-            RuntimeHelpers.PrepareConstrainedRegions();
+
             try
             {
             }
@@ -321,7 +321,7 @@ namespace Shadowsocks.Test
         static bool _TryReadIntPtrWow64(IntPtr hProcess, long ptr, out long readPtr)
         {
             bool result;
-            RuntimeHelpers.PrepareConstrainedRegions();
+
             try
             {
             }

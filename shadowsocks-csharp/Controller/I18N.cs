@@ -108,16 +108,14 @@ namespace Shadowsocks.Controller
                 if (item == null) continue;
                 item.Text = GetString(item.Text);
             }
-            TranslateMenu(c.Menu);
+            if (c.MainMenuStrip != null) TranslateMenu(c.MainMenuStrip.Items);
         }
-        public static void TranslateMenu(Menu m)
+
+        public static void TranslateMenu(ToolStripItemCollection items)
         {
-            if (m == null) return;
-            foreach (var item in ViewUtils.GetMenuItems(m))
-            {
-                if (item == null) continue;
+            if (items == null) return;
+            foreach (var item in ViewUtils.GetMenuItems(items))
                 item.Text = GetString(item.Text);
-            }
         }
     }
 }

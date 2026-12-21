@@ -24,7 +24,7 @@ namespace Shadowsocks.Controller
                 {
                     var rd = new byte[32];
                     RNG.GetBytes(rd);
-                    _cachedPacSecret = HttpServerUtility.UrlTokenEncode(rd);
+                    _cachedPacSecret = Base64Url(rd);
                 }
                 return _cachedPacSecret;
             }
@@ -49,9 +49,12 @@ namespace Shadowsocks.Controller
             logger.Debug("Set PAC URL:" + PacUrl);
         }
 
+        private static string Base64Url(byte[] data) =>
+            Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
         private static string GetHash(string content)
         {
-            return HttpServerUtility.UrlTokenEncode(MbedTLS.MD5(Encoding.ASCII.GetBytes(content)));
+            return Base64Url(System.Security.Cryptography.MD5.HashData(Encoding.ASCII.GetBytes(content)));
         }
 
         public override bool Handle(byte[] firstPacket, int length, Socket socket, object state)

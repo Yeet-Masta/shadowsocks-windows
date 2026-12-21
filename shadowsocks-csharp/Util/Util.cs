@@ -9,6 +9,7 @@ using Microsoft.Win32;
 using Shadowsocks.Controller;
 using Shadowsocks.Model;
 using System.Drawing;
+using System.Drawing.Imaging;
 using ZXing;
 using ZXing.QrCode;
 using ZXing.Common;
@@ -50,7 +51,7 @@ namespace Shadowsocks.Util
                     }
                     else
                     {
-                        _tempPath = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), @"Shadowsocks\ss_win_temp_" + Program.ExecutablePath.GetHashCode())).FullName;
+                        _tempPath = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), @"Shadowsocks\ss_win_temp_" + LegacyStringHash.Compute(Program.ExecutablePath))).FullName;
                     }
                 }
                 catch (Exception e)
@@ -252,16 +253,14 @@ namespace Shadowsocks.Util
                         int marginLeft = (int)((double)fullImage.Width * i / 2.5 / maxTry);
                         int marginTop = (int)((double)fullImage.Height * i / 2.5 / maxTry);
                         Rectangle cropRect = new Rectangle(marginLeft, marginTop, fullImage.Width - marginLeft * 2, fullImage.Height - marginTop * 2);
-                        Bitmap target = new Bitmap(screen.Bounds.Width, screen.Bounds.Height);
-
-                        double imageScale = (double)screen.Bounds.Width / (double)cropRect.Width;
+                        using Bitmap target = new Bitmap(screen.Bounds.Width, screen.Bounds.Height, PixelFormat.Format32bppArgb);
                         using (Graphics g = Graphics.FromImage(target))
                         {
                             g.DrawImage(fullImage, new Rectangle(0, 0, target.Width, target.Height),
                                             cropRect,
                                             GraphicsUnit.Pixel);
                         }
-                        var source = new BitmapLuminanceSource(target);
+                        var source = LuminanceSourceFromBitmap(target);
                         var bitmap = new BinaryBitmap(new HybridBinarizer(source));
                         QRCodeReader reader = new QRCodeReader();
                         var result = reader.decode(bitmap);
@@ -273,33 +272,46 @@ namespace Shadowsocks.Util
             return null;
         }
 
-        // See: https://msdn.microsoft.com/en-us/library/hh925568(v=vs.110).aspx
-        public static bool IsSupportedRuntimeVersion()
+        /// <summary>ZXing luminance source from a 32bpp bitmap (BitmapLuminanceSource is not in ZXing for .NET 8).</summary>
+        private static LuminanceSource LuminanceSourceFromBitmap(Bitmap bmp)
         {
-            /*
-             * +-----------------------------------------------------------------+----------------------------+
-             * | Version                                                         | Value of the Release DWORD |
-             * +-----------------------------------------------------------------+----------------------------+
-             * | .NET Framework 4.6.2 installed on Windows 10 Anniversary Update | 394802                     |
-             * | .NET Framework 4.6.2 installed on all other Windows OS versions | 394806                     |
-             * +-----------------------------------------------------------------+----------------------------+
-             */
-            const int minSupportedRelease = 394802;
-
-            const string subkey = @"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full\";
-            using (var ndpKey = OpenRegKey(subkey, false, RegistryHive.LocalMachine))
+            var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
             {
-                if (ndpKey?.GetValue("Release") != null)
+                var stride = Math.Abs(data.Stride);
+                var bytes = new byte[stride * bmp.Height];
+                System.Runtime.InteropServices.Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                if (stride != bmp.Width * 4)
                 {
-                    var releaseKey = (int)ndpKey.GetValue("Release");
-
-                    if (releaseKey >= minSupportedRelease)
-                    {
-                        return true;
-                    }
+                    // Remove row padding so the buffer is tightly packed.
+                    var packed = new byte[bmp.Width * 4 * bmp.Height];
+                    for (int y = 0; y < bmp.Height; y++)
+                        Buffer.BlockCopy(bytes, y * stride, packed, y * bmp.Width * 4, bmp.Width * 4);
+                    bytes = packed;
                 }
+                return new RGBLuminanceSource(bytes, bmp.Width, bmp.Height, RGBLuminanceSource.BitmapFormat.BGRA32);
             }
-            return false;
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
+        }
+
+        /// <summary>
+        /// Opens an http(s) URL in the default browser. Anything else (file paths,
+        /// other schemes) is refused, because a URL can come from an untrusted QR code.
+        /// </summary>
+        public static bool OpenUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                logger.Warn($"Refusing to open non-http(s) URL: {url}");
+                return false;
+            }
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            return true;
         }
     }
 }

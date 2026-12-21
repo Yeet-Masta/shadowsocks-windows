@@ -1,48 +1,21 @@
-﻿using System;
+using System;
 using System.Security.Cryptography;
 
 namespace Shadowsocks.Encryption
 {
+    /// <summary>Thin wrapper over the OS CSPRNG (RandomNumberGenerator is thread-safe).</summary>
     public static class RNG
     {
-        private static RNGCryptoServiceProvider _rng = null;
+        public static void Init() { }
 
-        public static void Init()
-        {
-            _rng = _rng ?? new RNGCryptoServiceProvider();
-        }
+        public static void Close() { }
 
-        public static void Close()
-        {
-            _rng?.Dispose();
-            _rng = null;
-        }
+        public static void Reload() { }
 
-        public static void Reload()
-        {
-            Close();
-            Init();
-        }
+        public static void GetBytes(byte[] buf) => RandomNumberGenerator.Fill(buf);
 
-        public static void GetBytes(byte[] buf)
-        {
-            GetBytes(buf, buf.Length);
-        }
+        public static void GetBytes(byte[] buf, int len) => RandomNumberGenerator.Fill(buf.AsSpan(0, len));
 
-        public static void GetBytes(byte[] buf, int len)
-        {
-            if (_rng == null) Init();
-            try
-            {
-                _rng.GetBytes(buf, 0, len);
-            }
-            catch
-            {
-                // the backup way
-                byte[] tmp = new byte[len];
-                _rng.GetBytes(tmp);
-                Buffer.BlockCopy(tmp, 0, buf, 0, len);
-            }
-        }
+        public static void GetBytes(Span<byte> buf) => RandomNumberGenerator.Fill(buf);
     }
 }

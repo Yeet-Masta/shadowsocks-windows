@@ -7,13 +7,12 @@ using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows;
+using System.Windows.Forms;
 using Newtonsoft.Json.Linq;
 using NLog;
-using Shadowsocks.Localization;
 using Shadowsocks.Model;
 using Shadowsocks.Util;
-using Shadowsocks.Views;
+using Shadowsocks.View;
 
 namespace Shadowsocks.Controller
 {
@@ -30,7 +29,7 @@ namespace Shadowsocks.Controller
         private const string UpdateURL = "https://api.github.com/repos/" + UpdateRepository + "/releases";
 
         private Configuration _config;
-        private Window versionUpdatePromptWindow;
+        private Form versionUpdatePromptWindow;
         private JToken _releaseObject;
 
         public string NewReleaseVersion { get; private set; }
@@ -102,16 +101,8 @@ namespace Shadowsocks.Controller
         {
             if (versionUpdatePromptWindow == null)
             {
-                versionUpdatePromptWindow = new Window()
-                {
-                    Title = LocalizationProvider.GetLocalizedValue<string>("VersionUpdate"),
-                    Height = 480,
-                    Width = 640,
-                    MinHeight = 480,
-                    MinWidth = 640,
-                    Content = new VersionUpdatePromptView(releaseObject)
-                };
-                versionUpdatePromptWindow.Closed += VersionUpdatePromptWindow_Closed;
+                versionUpdatePromptWindow = new UpdatePromptForm(this, releaseObject);
+                versionUpdatePromptWindow.FormClosed += VersionUpdatePromptWindow_Closed;
                 versionUpdatePromptWindow.Show();
             }
             versionUpdatePromptWindow.Activate();
@@ -154,7 +145,7 @@ namespace Shadowsocks.Controller
                     var reason = expected == null ? "the release publishes no SHA-256 for it" : "its SHA-256 does not match the published value";
                     logger.Error($"Rejected update {zipName}: {reason}.");
                     MessageBox.Show($"The downloaded update was rejected because {reason}. Please download it manually from GitHub.",
-                        "Shadowsocks", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        "Shadowsocks", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 

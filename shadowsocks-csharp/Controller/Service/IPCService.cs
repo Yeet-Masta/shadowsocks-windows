@@ -19,7 +19,7 @@ namespace Shadowsocks.Controller
     {
         private const int INT32_LEN = 4;
         private const int OP_OPEN_URL = 1;
-        private static readonly string PIPE_PATH = $"Shadowsocks\\{Program.ExecutablePath.GetHashCode()}";
+        private static readonly string PIPE_PATH = $"Shadowsocks\\{Util.LegacyStringHash.Compute(Program.ExecutablePath)}";
 
         public event EventHandler<RequestAddUrlEventArgs> OpenUrlRequested;
 
