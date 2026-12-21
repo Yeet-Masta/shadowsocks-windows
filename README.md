@@ -1,7 +1,7 @@
 <img src="shadowsocks-csharp/Resources/ssw128.png" alt="[logo]" width="48"/> Shadowsocks for Windows
 =======================
 
-[![Build](https://github.com/shadowsocks/shadowsocks-windows/actions/workflows/build.yml/badge.svg)](https://github.com/shadowsocks/shadowsocks-windows/actions/workflows/build.yml)
+[![Build](https://github.com/Yeet-Masta/shadowsocks-windows/actions/workflows/build.yml/badge.svg)](https://github.com/Yeet-Masta/shadowsocks-windows/actions/workflows/build.yml)
 
 [中文说明]
 
@@ -247,10 +247,10 @@ Sysproxy ()            https://github.com/Noisyfox/sysproxy
 
 
 
-[release page]: https://github.com/shadowsocks/shadowsocks-csharp/releases
+[release page]: https://github.com/Yeet-Masta/shadowsocks-windows/releases
 [GeoSite]:      https://github.com/v2fly/domain-list-community
 [Servers]:      https://github.com/shadowsocks/shadowsocks/wiki/Ports-and-Clients#linux--server-side
 [中文说明]:     https://github.com/shadowsocks/shadowsocks-windows/wiki/Shadowsocks-Windows-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E
-[GPLv3]:        https://github.com/shadowsocks/shadowsocks-windows/blob/master/LICENSE.txt
+[GPLv3]:        https://github.com/Yeet-Masta/shadowsocks-windows/blob/master/LICENSE.txt
 [Working with non SIP003 standard Plugin]: https://github.com/shadowsocks/shadowsocks-windows/wiki/Working-with-non-SIP003-standard-Plugin
 [Experimental Features]: https://github.com/shadowsocks/shadowsocks-windows/wiki/Experimental

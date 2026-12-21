@@ -4,7 +4,7 @@
 - Put an `x` into all the boxes [ ] relevant to your *pull request* (like that [x])
 - Use *Preview* tab to see how your *pull request* will actually look like
 
-- [ ] [Searched](https://github.com/shadowsocks/shadowsocks-windows/search?q=is%3Apr&type=Issues) for similar pull requests
+- [ ] [Searched](https://github.com/Yeet-Masta/shadowsocks-windows/search?q=is%3Apr&type=Issues) for similar pull requests
 - [ ] Compiled the code with Visual Studio
 - [ ] Require translation update
 - [ ] Require document update (readme.md, wikipage, etc)

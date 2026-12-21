@@ -23,7 +23,7 @@ namespace Shadowsocks.Controller
 
         // The GitHub repository whose releases are offered as updates ("owner/name").
         // A fork should change this to its own repository.
-        public const string UpdateRepository = "shadowsocks/shadowsocks-windows";
+        public const string UpdateRepository = "Yeet-Masta/shadowsocks-windows";
 
         // https://docs.github.com/en/rest/releases/releases
         private const string UpdateURL = "https://api.github.com/repos/" + UpdateRepository + "/releases";
