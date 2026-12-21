@@ -1,3 +1,19 @@
+Unreleased (x64 branch)
+- 64-bit, .NET 8, self-contained single-file build; WPF removed, UI is WinForms only
+- Add Shadowsocks 2022 (2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305), with multi-user identity headers
+- Managed crypto (.NET + BouncyCastle); libsscrypto removed; add xchacha20-ietf-poly1305
+- Async TCP/UDP relays with pooled buffers and idle-connection timeout
+- Security: servers from online config / ss:// links can no longer run arbitrary plugin programs or pass plugin arguments
+- Security: online config URLs must be https
+- Security: per-connection keys no longer share a static master key between servers
+- Security: passwords stored with DPAPI; atomic config save with .bak fallback
+- Security: update downloads are checked against their SHA-256
+- Security: verbose logs no longer contain keys
+- Weak-password warning and a random key/password generator in Edit Servers
+- Privoxy 4.1.0
+- Tests for the crypto (vectors), codecs and relays, and interop tests against shadowsocks-rust
+- GitHub Actions CI; UpdateChecker.UpdateRepository for forks
+
 4.4.1.0 2022-02-08
 - Add plain/none ciphers
 

@@ -1,7 +1,7 @@
 <img src="shadowsocks-csharp/Resources/ssw128.png" alt="[logo]" width="48"/> Shadowsocks for Windows
 =======================
 
-[![Build Status]][Appveyor]
+[![Build](https://github.com/shadowsocks/shadowsocks-windows/actions/workflows/build.yml/badge.svg)](https://github.com/shadowsocks/shadowsocks-windows/actions/workflows/build.yml)
 
 [中文说明]
 
@@ -14,6 +14,7 @@
 5. Supports server auto switching
 6. Supports UDP relay (see Usage)
 7. Supports plugins
+8. Supports AEAD ciphers and Shadowsocks 2022 (SIP022), including multi-user identity headers
 
 ## Downloads
 
@@ -21,7 +22,8 @@ Download the latest release from [release page].
 
 ## Requirements
 
-.NET Framework 4.8 or higher, Microsoft [Visual C++ 2015 Redistributable] (x86) .
+64-bit Windows 10 1809 or later. The release is a self-contained single file:
+no .NET runtime or Visual C++ redistributable needs to be installed.
 
 ## Basics
 
@@ -117,6 +119,48 @@ if you want to deactivate all, please clear all textboxes.
 - Yellow: This key combination is occupied by other programs and you have to change to another one.
 - Transparent without color: The initial status.
 
+## Encryption methods
+
+| Method | Notes |
+| --- | --- |
+| `2022-blake3-aes-128-gcm` | Shadowsocks 2022. Key: 16 random bytes, base64. |
+| `2022-blake3-aes-256-gcm` | Shadowsocks 2022. Key: 32 random bytes, base64. |
+| `2022-blake3-chacha20-poly1305` | Shadowsocks 2022. Key: 32 random bytes, base64. No multi-user. |
+| `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm` | Classic AEAD. |
+| `chacha20-ietf-poly1305`, `xchacha20-ietf-poly1305` | Classic AEAD. |
+| `none` / `plain` | No encryption. Only use with a plugin that encrypts. |
+
+Shadowsocks 2022 methods need a real key, not a password. Use the **Generate**
+link in `Edit Servers` to create one, and copy it to the server. For a
+multi-user AES server enter `identityKey:userKey`. The client clock must be
+within 30 seconds of the server's.
+
+For classic methods, Edit Servers warns about short or common passwords; the
+generated passwords are 128-bit random.
+
+Stream ciphers (`rc4-md5`, `aes-*-cfb`, `chacha20` ...) were removed in 4.2 and
+are still not supported. All crypto is managed code (.NET plus BouncyCastle);
+`libsscrypto.dll` is no longer used.
+
+## Security notes
+
+- **Online config (SIP008) and ss:// links are untrusted.** Servers from them may
+  name a plugin only by plain file name, never with arguments, and that program
+  must be in the application folder or its `plugins` subfolder. Online config
+  URLs must be `https://`. A plugin path you type yourself is used as given.
+- **Passwords are encrypted at rest.** `gui-config.json` stores server passwords
+  with Windows DPAPI (current user) and marks them with `"password_protected": true`.
+  Plain-text passwords from older versions are read and encrypted on the next save.
+  A config copied to another user or computer can no longer decrypt them; enter
+  the passwords again in that case.
+- **Config writes are atomic.** The config is written to a temporary file and
+  then swapped in; the previous version is kept as `gui-config.json.bak` and used
+  if the main file is unreadable.
+- **Updates are verified.** A downloaded update is only offered if its SHA-256
+  matches the digest GitHub publishes for the release asset (or a `.hash` file
+  next to it).
+- Verbose logging does not write keys, passwords or decrypted data.
+
 ## Server Configuration
 
 Please visit [Servers] for more information.
@@ -127,8 +171,60 @@ Please visit [Servers] for more information.
 
 ## Development
 
-1. Visual Studio 2019 & .NET Framework 4.8 SDK are required.
-2. It is recommended to share your idea on the Issue Board before you start to work,
+### Layout
+
+| Project | Target | What it is |
+| --- | --- | --- |
+| `shadowsocks-csharp` | `net8.0-windows` | The WinForms tray app. |
+| `Shadowsocks.Net` | `net8.0` | Cross-platform core: ciphers, TCP/UDP codecs (AEAD and 2022), SOCKS5, relays. No Windows APIs. |
+| `Shadowsocks.Net.Tests` | `net8.0` | Tests for the core, plus interop tests against shadowsocks-rust. Runs on Linux and Windows. |
+| `test` | `net8.0-windows` | Older tests for the Windows app (URL parsing, hotkeys...). |
+
+### Build
+
+Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Visual
+Studio 2022 works, as does the command line on Windows or Linux:
+
+```
+dotnet build shadowsocks-csharp/shadowsocks-csharp.csproj -c Release -p:Platform=x64
+dotnet publish shadowsocks-csharp/shadowsocks-csharp.csproj -c Release -p:Platform=x64 -o out
+```
+
+`out/Shadowsocks.exe` is the self-contained single-file build. Cross-compiling
+from Linux works because the project sets `EnableWindowsTargeting`.
+
+### Tests
+
+```
+dotnet test Shadowsocks.Net.Tests
+```
+
+The interop tests start a real `ssserver` from
+[shadowsocks-rust](https://github.com/shadowsocks/shadowsocks-rust) and run TCP and
+UDP traffic through it with every method. They look for `ssserver` on `PATH`,
+or in the `SSSERVER` environment variable; without one they are reported as
+inconclusive, not failed. `xchacha20-ietf-poly1305` needs a server built with
+`--features aead-cipher-extra`:
+
+```
+cargo install shadowsocks-rust --features aead-cipher-extra --bin ssserver
+SSSERVER=~/.cargo/bin/ssserver dotnet test Shadowsocks.Net.Tests
+```
+
+The Windows-only tests (DPAPI, `test/`) need Windows.
+
+### Forks
+
+The update checker and the Help > "About..." menu item use one constant,
+`UpdateChecker.UpdateRepository` in
+`shadowsocks-csharp/Controller/Service/UpdateChecker.cs`. Set it to your
+`owner/repo` so your users get your releases. Releases must attach the
+`.zip` assets; GitHub publishes their SHA-256, which the updater checks.
+
+The GitHub Actions workflow in `.github/workflows/build.yml` builds the app,
+runs the tests and uploads the single-file build. It runs unchanged in a fork.
+
+It is recommended to share your idea on the Issue Board before you start to work,
 especially for feature development.
 
 ## License
@@ -138,33 +234,23 @@ especially for feature development.
 ## Open Source Components / Libraries
 
 ```
-Caseless.Fody (MIT)              https://github.com/Fody/Caseless
-Costura.Fody (MIT)               https://github.com/Fody/Costura
-Fody (MIT)                       https://github.com/Fody/Fody
-GlobalHotKey (GPLv3)             https://github.com/kirmir/GlobalHotKey
-MdXaml (MIT)                     https://github.com/whistyun/MdXaml
-Newtonsoft.Json (MIT)            https://www.newtonsoft.com/json
-ReactiveUI.WPF (MIT)             https://github.com/reactiveui/ReactiveUI
-ReactiveUI.Events.WPF (MIT)      https://github.com/reactiveui/ReactiveUI
-ReactiveUI.Fody (MIT)            https://github.com/reactiveui/ReactiveUI
-ReactiveUI.Validation (MIT)      https://github.com/reactiveui/ReactiveUI.Validation
-WPFLocalizationExtension (MS-PL) https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension/
-ZXing.Net (Apache 2.0)           https://github.com/micjahn/ZXing.Net
+BouncyCastle.Cryptography (MIT) https://www.bouncycastle.org/csharp/
+CommandLineParser (MIT)         https://github.com/commandlineparser/commandline
+Google.Protobuf (BSD-3)         https://github.com/protocolbuffers/protobuf
+Newtonsoft.Json (MIT)           https://www.newtonsoft.com/json
+NLog (BSD-3)                    https://nlog-project.org
+ZXing.Net (Apache 2.0)          https://github.com/micjahn/ZXing.Net
 
-libsscrypto (GPLv2)    https://github.com/shadowsocks/libsscrypto
-Privoxy (GPLv2)        https://www.privoxy.org
+Privoxy 4.1.0 (GPLv2)  https://www.privoxy.org
 Sysproxy ()            https://github.com/Noisyfox/sysproxy
 ```
 
 
 
-[Appveyor]:     https://ci.appveyor.com/project/celeron533/shadowsocks-windows
-[Build Status]: https://ci.appveyor.com/api/projects/status/tfw57q6eecippsl5/branch/master?svg=true
 [release page]: https://github.com/shadowsocks/shadowsocks-csharp/releases
 [GeoSite]:      https://github.com/v2fly/domain-list-community
 [Servers]:      https://github.com/shadowsocks/shadowsocks/wiki/Ports-and-Clients#linux--server-side
 [中文说明]:     https://github.com/shadowsocks/shadowsocks-windows/wiki/Shadowsocks-Windows-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E
-[Visual C++ 2015 Redistributable]:     https://www.microsoft.com/en-us/download/details.aspx?id=53840
 [GPLv3]:        https://github.com/shadowsocks/shadowsocks-windows/blob/master/LICENSE.txt
 [Working with non SIP003 standard Plugin]: https://github.com/shadowsocks/shadowsocks-windows/wiki/Working-with-non-SIP003-standard-Plugin
 [Experimental Features]: https://github.com/shadowsocks/shadowsocks-windows/wiki/Experimental

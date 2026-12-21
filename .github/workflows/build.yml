@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Core tests (Linux, with shadowsocks-rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Cache ssserver
+        id: cache-ssserver
+        uses: actions/cache@v4
+        with:
+          path: ~/ssrust
+          key: ssrust-1.25.0-aead-extra
+      - name: Build ssserver
+        if: steps.cache-ssserver.outputs.cache-hit != 'true'
+        run: cargo install shadowsocks-rust --version 1.25.0 --locked --features aead-cipher-extra --bin ssserver --root ~/ssrust
+      - name: Test
+        run: |
+          export SSSERVER="$HOME/ssrust/bin/ssserver"
+          dotnet test Shadowsocks.Net.Tests -c Release --logger "console;verbosity=normal"
+
+  windows:
+    name: Windows build and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build
+        run: dotnet build shadowsocks-csharp/shadowsocks-csharp.csproj -c Release -p:Platform=x64
+      - name: Windows tests
+        run: dotnet test test/ShadowsocksTest.csproj -c Release -p:Platform=x64
+      - name: Core tests (incl. DPAPI)
+        run: dotnet test Shadowsocks.Net.Tests -c Release
+      - name: Publish single-file build
+        run: dotnet publish shadowsocks-csharp/shadowsocks-csharp.csproj -c Release -p:Platform=x64 -o out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shadowsocks-win-x64
+          path: out/Shadowsocks.exe
