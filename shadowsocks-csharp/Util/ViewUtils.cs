@@ -1,4 +1,5 @@
-﻿using Shadowsocks.Controller;
+﻿using NLog;
+using Shadowsocks.Controller;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -36,13 +37,43 @@ namespace Shadowsocks.Util
         // https://stackoverflow.com/questions/579665/how-can-i-show-a-systray-tooltip-longer-than-63-chars
         public static void SetNotifyIconText(NotifyIcon ni, string text)
         {
-            if (text.Length >= 128)
-                throw new ArgumentOutOfRangeException("Text limited to 127 characters");
-            Type t = typeof(NotifyIcon);
-            BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
-            t.GetField("text", hidden).SetValue(ni, text);
-            if ((bool)t.GetField("added", hidden).GetValue(ni))
-                t.GetMethod("UpdateIcon", hidden).Invoke(ni, new object[] { true });
+            if (ni == null) return;
+            text ??= "";
+            if (text.Length > 127) text = text.Substring(0, 127);
+
+            // The public setter accepts up to 63 characters (127 in newer WinForms).
+            try
+            {
+                ni.Text = text;
+                return;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+            }
+
+            // The Win32 tooltip holds 127 characters; set the private field directly.
+            // Field names differ between .NET Framework ("text", "added") and .NET ("_text", "_added").
+            try
+            {
+                Type t = typeof(NotifyIcon);
+                BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+                FieldInfo textField = t.GetField("_text", hidden) ?? t.GetField("text", hidden);
+                FieldInfo addedField = t.GetField("_added", hidden) ?? t.GetField("added", hidden);
+                MethodInfo updateIcon = t.GetMethod("UpdateIcon", hidden, null, new[] { typeof(bool) }, null);
+                if (textField != null && addedField != null && updateIcon != null)
+                {
+                    textField.SetValue(ni, text);
+                    if ((bool)addedField.GetValue(ni))
+                        updateIcon.Invoke(ni, new object[] { true });
+                    return;
+                }
+            }
+            catch (Exception e)
+            {
+                LogManager.GetCurrentClassLogger().LogUsefulException(e);
+            }
+
+            ni.Text = text.Length > 63 ? text.Substring(0, 63) : text;
         }
 
         public static Bitmap AddBitmapOverlay(Bitmap original, params Bitmap[] overlays)
