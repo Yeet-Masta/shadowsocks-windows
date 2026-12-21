@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Cross-platform Shadowsocks protocol core: managed AEAD ciphers, Shadowsocks 2022,
+    SOCKS5, forward proxies and async relays. No Windows dependencies, so it builds
+    and is tested on Linux as well.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Shadowsocks.Net</RootNamespace>
+    <AssemblyName>Shadowsocks.Net</AssemblyName>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ChaCha20-Poly1305 fallback (Windows 10 lacks it in CNG) and BLAKE3 for Shadowsocks 2022. -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shadowsocks.Net.Tests" />
+  </ItemGroup>
+
+</Project>
