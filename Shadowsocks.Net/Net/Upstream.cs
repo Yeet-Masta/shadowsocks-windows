@@ -57,7 +57,7 @@ namespace Shadowsocks.Net
             var socket = await DirectConnector.Instance.ConnectAsync(_proxyHost, _proxyPort, ct).ConfigureAwait(false);
             try
             {
-                var reader = new PrefixedReader(socket, ReadOnlyMemory<byte>.Empty);
+                var reader = new PrefixedReader(socket, ReadOnlyMemory<byte>.Empty, exact: true);
                 bool auth = _credential != null && !string.IsNullOrEmpty(_credential.UserName);
                 await Socks5Server.SendAllAsync(socket, auth ? new byte[] { 5, 2, 0, 2 } : new byte[] { 5, 1, 0 }, ct).ConfigureAwait(false);
                 byte[] choice = await reader.ReadExactlyAsync(2, ct).ConfigureAwait(false);

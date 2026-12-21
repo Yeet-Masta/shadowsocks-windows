@@ -97,8 +97,9 @@ namespace Shadowsocks.Net.Tests
                 var head = await ReadExactly(s, 5);
                 var rest = await ReadExactly(s, head[4] + 2);
                 var target = Encoding.ASCII.GetString(rest, 0, head[4]);
-                await s.SendAsync(new byte[] { 5, (byte)(target == "ok.example" ? 0 : 5), 0, 1, 0, 0, 0, 0, 0, 0 }, SocketFlags.None);
-                await s.SendAsync(Encoding.ASCII.GetBytes("hi"), SocketFlags.None);
+                // Reply and first payload bytes in one write: the connector must not swallow "hi".
+                await s.SendAsync(new byte[] { 5, (byte)(target == "ok.example" ? 0 : 5), 0, 1, 0, 0, 0, 0, 0, 0, (byte)'h', (byte)'i' }, SocketFlags.None);
+                await Task.Delay(200);
             }, ct);
             return ((IPEndPoint)l.LocalEndpoint).Port;
         }

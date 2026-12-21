@@ -102,10 +102,14 @@ namespace Shadowsocks.Net
         private byte[] _buffer;
         private int _offset;
         private int _count;
+        private readonly bool _exact;
 
-        public PrefixedReader(Socket socket, ReadOnlyMemory<byte> prefix)
+        /// <param name="exact">Never read past the bytes asked for. Use this when the socket is
+        /// handed on afterwards and anything read beyond the handshake would be lost.</param>
+        public PrefixedReader(Socket socket, ReadOnlyMemory<byte> prefix, bool exact = false)
         {
             _socket = socket;
+            _exact = exact;
             _buffer = new byte[Math.Max(512, prefix.Length)];
             prefix.CopyTo(_buffer);
             _count = prefix.Length;
@@ -122,7 +126,8 @@ namespace Shadowsocks.Net
                     _buffer = next;
                     _offset = 0;
                 }
-                int read = await _socket.ReceiveAsync(_buffer.AsMemory(_offset + _count), SocketFlags.None, ct).ConfigureAwait(false);
+                var space = _exact ? _buffer.AsMemory(_offset + _count, n - _count) : _buffer.AsMemory(_offset + _count);
+                int read = await _socket.ReceiveAsync(space, SocketFlags.None, ct).ConfigureAwait(false);
                 if (read == 0) throw new ProtocolException("Connection closed during handshake.");
                 _count += read;
             }
