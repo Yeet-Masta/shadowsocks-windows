@@ -169,7 +169,11 @@ namespace Shadowsocks.Controller.Service
                     _pluginProcess.WaitForExit();
                 }
             }
-            catch (Exception) { }
+            catch (Exception e) when (e is InvalidOperationException || e is System.ComponentModel.Win32Exception)
+            {
+                // Not started, already gone, or access denied: nothing more we can do here.
+                NLog.LogManager.GetCurrentClassLogger().Debug($"Stopping plugin process failed: {e.Message}");
+            }
             finally
             {
                 try
@@ -177,7 +181,10 @@ namespace Shadowsocks.Controller.Service
                     _pluginProcess.Dispose();
                     _pluginJob.Dispose();
                 }
-                catch (Exception) { }
+                catch (Exception e)
+                {
+                    NLog.LogManager.GetCurrentClassLogger().Debug($"Releasing plugin process failed: {e.Message}");
+                }
 
                 _disposed = true;
             }

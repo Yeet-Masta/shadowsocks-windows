@@ -129,8 +129,9 @@ namespace Shadowsocks.Util.SystemProxy
                 // clear system setting
                 ExecSysproxy("set 1 - - -");
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                logger.LogUsefulException(e);
                 return false;
             }
 
@@ -247,9 +248,13 @@ namespace Shadowsocks.Util.SystemProxy
                 string configContent = File.ReadAllText(Utils.GetTempPath(_userWininetConfigFile));
                 _userSettings = JsonConvert.DeserializeObject<SysproxyConfig>(configContent);
             }
-            catch (Exception)
+            catch (FileNotFoundException)
             {
-                // Suppress all exceptions. finally block will initialize new user config settings.
+                // First run: the finally block initializes new user config settings.
+            }
+            catch (Exception e)
+            {
+                logger.Warn($"Ignoring unreadable {_userWininetConfigFile}: {e.Message}");
             }
             finally
             {

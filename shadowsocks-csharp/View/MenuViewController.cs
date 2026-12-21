@@ -650,8 +650,10 @@ namespace Shadowsocks.View
 
                     overflow = serverCount > maxCount;
                 }
-                catch
+                catch (Exception e)
                 {
+                    // One bad entry must not break the whole tray menu.
+                    logger.Warn($"Cannot add server #{i} to the menu: {e.Message}");
                 }
             }
 

@@ -50,9 +50,9 @@ namespace Shadowsocks.View
             {
                 this.filename = nLogConfig.GetLogFileName();
             }
-            catch(Exception)
+            catch (Exception e)
             {
-                // failed to get the file name
+                logger.Warn($"Cannot get the log file name from NLog config: {e.Message}");
             }
             if (string.IsNullOrEmpty(this.filename))
             {
@@ -220,6 +220,7 @@ namespace Shadowsocks.View
             }
             catch (FileNotFoundException)
             {
+                // No log written yet; try again on the next timer tick.
             }
         }
 
@@ -300,7 +301,10 @@ namespace Shadowsocks.View
             {
                 File.Delete(filename);
             }
-            catch { }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                logger.Warn($"Cannot delete log file {filename}: {e.Message}");
+            }
             lastOffset = 0;
             LogMessageTextBox.Clear();
         }

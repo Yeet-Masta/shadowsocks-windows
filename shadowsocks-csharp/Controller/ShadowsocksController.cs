@@ -178,8 +178,9 @@ namespace Shadowsocks.Controller
                 if (!string.IsNullOrWhiteSpace(_config.userAgentString))
                     httpClient.DefaultRequestHeaders.Add("User-Agent", _config.userAgentString);
             }
-            catch
+            catch (FormatException e)
             {
+                logger.Warn($"Invalid User-Agent \"{_config.userAgentString}\" ({e.Message}); using the default.");
                 // reset userAgent to default and reapply
                 Configuration.ResetUserAgent(_config);
                 httpClient.DefaultRequestHeaders.Add("User-Agent", _config.userAgentString);

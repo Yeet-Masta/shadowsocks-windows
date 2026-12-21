@@ -34,32 +34,5 @@ namespace Shadowsocks.Util.Sockets
             // maybe is a domain name
             return new DnsEndPoint2(host, port);
         }
-
-
-        public static void FullClose(this System.Net.Sockets.Socket s)
-        {
-            try
-            {
-                s.Shutdown(SocketShutdown.Both);
-            }
-            catch (Exception)
-            {
-            }
-            try
-            {
-                s.Disconnect(false);
-            }
-            catch (Exception)
-            {
-            }
-            try
-            {
-                s.Close();
-            }
-            catch (Exception)
-            {
-            }
-        }
-        
     }
 }
