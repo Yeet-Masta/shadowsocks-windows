@@ -106,6 +106,37 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        public void ChaCha20Poly1305_BouncyCastleFallbackKeepsKeyAcrossNonces()
+        {
+            // The managed cipher is keyed once and then only gets new nonces; every chunk must
+            // still match the OS implementation, and decrypt after encrypt on one instance.
+            if (!ChaCha20Poly1305Cipher.NativeAvailable) Assert.Inconclusive("No OS ChaCha20-Poly1305 to compare with.");
+            ChaCha20Poly1305Cipher managed;
+            ChaCha20Poly1305Cipher.AllowNative = false;
+            try { managed = new ChaCha20Poly1305Cipher(Key); }
+            finally { ChaCha20Poly1305Cipher.AllowNative = true; }
+            using (managed)
+            using (var native = new ChaCha20Poly1305Cipher(Key))
+            {
+                var nonce = new byte[12];
+                for (int i = 0; i < 5; i++)
+                {
+                    var plain = new byte[i * 37 + 2];
+                    new Random(i).NextBytes(plain);
+                    var a = new byte[plain.Length + 16];
+                    var b = new byte[plain.Length + 16];
+                    managed.Encrypt(nonce, plain, a);
+                    native.Encrypt(nonce, plain, b);
+                    CollectionAssert.AreEqual(b, a, $"chunk {i}");
+                    var back = new byte[plain.Length];
+                    managed.Decrypt(nonce, a, back);
+                    CollectionAssert.AreEqual(plain, back, $"chunk {i}");
+                    nonce[0]++;
+                }
+            }
+        }
+
+        [TestMethod]
         public void XChaCha20Poly1305_MatchesLibsodium()
         {
             using var c = new XChaCha20Poly1305Cipher(Key);

@@ -88,6 +88,7 @@ namespace Shadowsocks.Net.Crypto
         private readonly System.Security.Cryptography.ChaCha20Poly1305? _native;
         private readonly BcChaCha20Poly1305? _bc;
         private readonly KeyParameter? _bcKey;
+        private bool _bcKeyed;
 
         /// <summary>Set to false to force the managed BouncyCastle implementation (used by tests).</summary>
         internal static bool AllowNative = true;
@@ -118,8 +119,8 @@ namespace Shadowsocks.Net.Crypto
                 _native.Encrypt(nonce, plaintext, output.Slice(0, plaintext.Length), output.Slice(plaintext.Length, TagSize));
                 return;
             }
-            _bc!.Init(true, new ParametersWithIV(_bcKey, nonce.ToArray()));
-            int n = _bc.ProcessBytes(plaintext, output);
+            BcInit(true, nonce);
+            int n = _bc!.ProcessBytes(plaintext, output);
             _bc.DoFinal(output.Slice(n));
         }
 
@@ -141,9 +142,9 @@ namespace Shadowsocks.Net.Crypto
             }
             try
             {
-                _bc!.Init(false, new ParametersWithIV(_bcKey, nonce.ToArray()));
+                BcInit(false, nonce);
                 // BouncyCastle holds back the last 16 bytes (the tag) until DoFinal.
-                int n = _bc.ProcessBytes(input, plaintext);
+                int n = _bc!.ProcessBytes(input, plaintext);
                 _bc.DoFinal(plaintext.Slice(n));
             }
             catch (InvalidCipherTextException e)
@@ -151,6 +152,16 @@ namespace Shadowsocks.Net.Crypto
                 plaintext.Slice(0, len).Clear();
                 throw new AuthenticationFailedException(e);
             }
+        }
+
+        /// <summary>
+        /// Sets the nonce. The key is only passed on the first call: BouncyCastle keeps it, and
+        /// passing it again costs a key copy and a key setup on every chunk.
+        /// </summary>
+        private void BcInit(bool forEncryption, ReadOnlySpan<byte> nonce)
+        {
+            _bc!.Init(forEncryption, new ParametersWithIV(_bcKeyed ? null : _bcKey, nonce));
+            _bcKeyed = true;
         }
 
         public override void Dispose() => _native?.Dispose();
