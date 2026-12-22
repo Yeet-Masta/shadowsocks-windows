@@ -28,8 +28,8 @@ namespace Shadowsocks
         public static CommandLineOption Options { get; private set; }
         public static string[] Args { get; private set; }
 
-        // https://github.com/dotnet/runtime/issues/13051#issuecomment-510267727
-        public static readonly string ExecutablePath = Process.GetCurrentProcess().MainModule?.FileName;
+        // The real Shadowsocks.exe path, also in a single-file build (unlike Assembly.Location).
+        public static readonly string ExecutablePath = Environment.ProcessPath;
         public static readonly string WorkingDirectory = Path.GetDirectoryName(ExecutablePath);
 
         private static readonly Mutex mutex = new Mutex(true, $"Shadowsocks_{Util.LegacyStringHash.Compute(ExecutablePath)}");
@@ -49,6 +49,8 @@ namespace Shadowsocks
             Parser.Default.ParseArguments<CommandLineOption>(args)
                 .WithParsed(opt => Options = opt)
                 .WithNotParsed(e => e.Output());
+            // Unknown arguments must not crash startup: carry on as if none were given.
+            Options ??= new CommandLineOption();
 
             if (hasAnotherInstance)
             {
