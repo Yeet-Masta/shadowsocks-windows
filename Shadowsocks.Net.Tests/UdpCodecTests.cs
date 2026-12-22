@@ -34,6 +34,42 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        public void IdentityHeadersAreRightOnEveryPacket()
+        {
+            // SIP022: eih_i = AES(iPSK_i, BLAKE3(next PSK)[0..16] XOR separate header). The keys
+            // and hashes are set up once per association, so check several packets in a row.
+            byte[][] psks = Enumerable.Range(1, 3).Select(i => Enumerable.Repeat((byte)(i * 11), 16).ToArray()).ToArray();
+            var key = ServerKey.Create("2022-blake3-aes-128-gcm", string.Join(":", psks.Select(Convert.ToBase64String)));
+            using var client = new UdpClientCodec(key);
+            var dgram = Datagram("8.8.8.8", 53, 100);
+            for (int packet = 0; packet < 3; packet++)
+            {
+                var wire = new byte[dgram.Length + client.Overhead];
+                client.Encrypt(dgram, wire);
+                var header = new byte[16];
+                using (var aes = System.Security.Cryptography.Aes.Create())
+                {
+                    aes.Key = psks[0];
+                    aes.DecryptEcb(wire.AsSpan(0, 16), header, System.Security.Cryptography.PaddingMode.None);
+                }
+                Assert.AreEqual((ulong)packet, System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(header.AsSpan(8)));
+                for (int i = 0; i < 2; i++)
+                {
+                    var eih = new byte[16];
+                    using (var aes = System.Security.Cryptography.Aes.Create())
+                    {
+                        aes.Key = psks[i];
+                        aes.DecryptEcb(wire.AsSpan(16 + i * 16, 16), eih, System.Security.Cryptography.PaddingMode.None);
+                    }
+                    var hash = new byte[16];
+                    Kdf.Blake3Hash(psks[i + 1], hash);
+                    for (int j = 0; j < 16; j++) hash[j] ^= header[j];
+                    CollectionAssert.AreEqual(hash, eih, $"packet {packet}, identity header {i}");
+                }
+            }
+        }
+
+        [TestMethod]
         [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public void RoundTrip(string method)
         {

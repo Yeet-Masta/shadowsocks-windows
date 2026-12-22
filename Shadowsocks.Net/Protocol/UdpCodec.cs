@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Security.Cryptography;
@@ -29,6 +30,8 @@ namespace Shadowsocks.Net.Protocol
         private Aes? _headerAes;                               // 2022 AES: separate header, keyed with the first PSK
         private Aes? _responseHeaderAes;                       // 2022 AES: server replies use the user PSK
         private AeadCipher? _xchacha;                          // 2022 ChaCha
+        private Aes[]? _identityAes;                           // 2022 AES: one per identity PSK (iPSK_i)
+        private byte[][]? _identityHashes;                     // 2022 AES: BLAKE3(next PSK)[0..16], fixed per key list
         private readonly object _lock = new object();
 
         private sealed class ServerSession
@@ -51,6 +54,21 @@ namespace Shadowsocks.Net.Protocol
                     _responseHeaderAes = Aes.Create();
                     _responseHeaderAes.Key = key.Key;
                     _clientSessionCipher = _info.CreateCipher(Derive(key.Key, _clientSessionId));
+                    int n = key.IdentityKeys.Count;
+                    if (n > 0)
+                    {
+                        // The identity headers only depend on the key list and the packet header,
+                        // so the AES keys and hashes are set up once, not for every datagram.
+                        _identityAes = new Aes[n];
+                        _identityHashes = new byte[n][];
+                        for (int i = 0; i < n; i++)
+                        {
+                            _identityAes[i] = Aes.Create();
+                            _identityAes[i].Key = key.IdentityKeys[i];
+                            _identityHashes[i] = new byte[16];
+                            Kdf.Blake3Hash(i + 1 < n ? key.IdentityKeys[i + 1] : key.Key, _identityHashes[i]);
+                        }
+                    }
                 }
                 else
                 {
@@ -103,33 +121,49 @@ namespace Shadowsocks.Net.Protocol
                 int offset = 16;
                 int nIdentity = _key.IdentityKeys.Count;
                 Span<byte> hash = stackalloc byte[16];
-                for (int i = 0; i < nIdentity; i++)
+                byte[] body = ArrayPool<byte>.Shared.Rent(bodyLen);
+                try
                 {
-                    byte[] next = i + 1 < nIdentity ? _key.IdentityKeys[i + 1] : _key.Key;
-                    Kdf.Blake3Hash(next, hash);
-                    for (int j = 0; j < 16; j++) hash[j] ^= header[j];
-                    using var aes = Aes.Create();
-                    aes.Key = _key.IdentityKeys[i];
-                    aes.EncryptEcb(hash, output.Slice(offset, 16), PaddingMode.None);
-                    offset += 16;
+                    WriteClientBody(body.AsSpan(0, bodyLen), socksAddressAndPayload);
+                    lock (_lock)
+                    {
+                        for (int i = 0; i < nIdentity; i++)
+                        {
+                            _identityHashes![i].CopyTo(hash);
+                            for (int j = 0; j < 16; j++) hash[j] ^= header[j];
+                            _identityAes![i].EncryptEcb(hash, output.Slice(offset, 16), PaddingMode.None);
+                            offset += 16;
+                        }
+                        _clientSessionCipher!.Encrypt(header.Slice(4, 12), body.AsSpan(0, bodyLen), output.Slice(offset));
+                        _headerAes!.EncryptEcb(header, output.Slice(0, 16), PaddingMode.None);
+                    }
                 }
-
-                byte[] body = new byte[bodyLen];
-                WriteClientBody(body, socksAddressAndPayload);
-                lock (_lock) _clientSessionCipher!.Encrypt(header.Slice(4, 12), body, output.Slice(offset));
-                _headerAes!.EncryptEcb(header, output.Slice(0, 16), PaddingMode.None);
+                finally
+                {
+                    body.AsSpan(0, bodyLen).Clear();
+                    ArrayPool<byte>.Shared.Return(body);
+                }
                 return offset + bodyLen + AeadCipher.TagSize;
             }
             else
             {
                 var nonce = output.Slice(0, 24);
                 RandomNumberGenerator.Fill(nonce);
-                byte[] body = new byte[16 + bodyLen];
-                _clientSessionId.CopyTo(body, 0);
-                BinaryPrimitives.WriteUInt64BigEndian(body.AsSpan(8), packetId);
-                WriteClientBody(body.AsSpan(16), socksAddressAndPayload);
-                _xchacha!.Encrypt(nonce, body, output.Slice(24));
-                return 24 + body.Length + AeadCipher.TagSize;
+                int plainLen = 16 + bodyLen;
+                byte[] body = ArrayPool<byte>.Shared.Rent(plainLen);
+                try
+                {
+                    _clientSessionId.CopyTo(body, 0);
+                    BinaryPrimitives.WriteUInt64BigEndian(body.AsSpan(8), packetId);
+                    WriteClientBody(body.AsSpan(16, bodyLen), socksAddressAndPayload);
+                    _xchacha!.Encrypt(nonce, body.AsSpan(0, plainLen), output.Slice(24));
+                }
+                finally
+                {
+                    body.AsSpan(0, plainLen).Clear();
+                    ArrayPool<byte>.Shared.Return(body);
+                }
+                return 24 + plainLen + AeadCipher.TagSize;
             }
         }
 
@@ -168,9 +202,10 @@ namespace Shadowsocks.Net.Protocol
             }
 
             ulong serverSessionId, packetId;
-            byte[] body;
             ServerSession? session = null;
             bool isNew = false;
+            byte[] rented;
+            int bodyStart, bodyLen;
             if (_info.Is2022Aes)
             {
                 if (packet.Length < 16 + AeadCipher.TagSize) throw new ProtocolException("UDP packet too short.");
@@ -178,18 +213,21 @@ namespace Shadowsocks.Net.Protocol
                 _responseHeaderAes!.DecryptEcb(packet.Slice(0, 16), header, PaddingMode.None);
                 serverSessionId = BinaryPrimitives.ReadUInt64BigEndian(header);
                 packetId = BinaryPrimitives.ReadUInt64BigEndian(header.Slice(8));
-                body = new byte[packet.Length - 16 - AeadCipher.TagSize];
+                bodyStart = 0;
+                bodyLen = packet.Length - 16 - AeadCipher.TagSize;
+                rented = ArrayPool<byte>.Shared.Rent(bodyLen);
                 lock (_lock)
                 {
                     isNew = !_serverSessions.TryGetValue(serverSessionId, out session);
                     if (isNew) session = new ServerSession { Cipher = _info.CreateCipher(Derive(_key.Key, header.Slice(0, 8))) };
                     try
                     {
-                        session!.Cipher!.Decrypt(header.Slice(4, 12), packet.Slice(16), body);
+                        session!.Cipher!.Decrypt(header.Slice(4, 12), packet.Slice(16), rented.AsSpan(0, bodyLen));
                     }
-                    catch when (isNew)
+                    catch
                     {
-                        session!.Cipher!.Dispose();
+                        if (isNew) session!.Cipher!.Dispose();
+                        ArrayPool<byte>.Shared.Return(rented);
                         throw;
                     }
                 }
@@ -197,47 +235,67 @@ namespace Shadowsocks.Net.Protocol
             else
             {
                 if (packet.Length < 24 + 16 + AeadCipher.TagSize) throw new ProtocolException("UDP packet too short.");
-                byte[] plain = new byte[packet.Length - 24 - AeadCipher.TagSize];
-                _xchacha!.Decrypt(packet.Slice(0, 24), packet.Slice(24), plain);
-                serverSessionId = BinaryPrimitives.ReadUInt64BigEndian(plain);
-                packetId = BinaryPrimitives.ReadUInt64BigEndian(plain.AsSpan(8));
-                body = plain.AsSpan(16).ToArray();
+                int plainLen = packet.Length - 24 - AeadCipher.TagSize;
+                rented = ArrayPool<byte>.Shared.Rent(plainLen);
+                try
+                {
+                    _xchacha!.Decrypt(packet.Slice(0, 24), packet.Slice(24), rented.AsSpan(0, plainLen));
+                }
+                catch
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                    throw;
+                }
+                serverSessionId = BinaryPrimitives.ReadUInt64BigEndian(rented);
+                packetId = BinaryPrimitives.ReadUInt64BigEndian(rented.AsSpan(8));
+                bodyStart = 16;
+                bodyLen = plainLen - 16;
             }
 
-            // Server main header: type | timestamp | client session id | padding length | padding | address | payload
-            int start;
             try
             {
-                if (body.Length < 1 + 8 + 8 + 2) throw new ProtocolException("UDP packet too short.");
-                if (body[0] != Ss2022.TypeServerPacket) throw new ProtocolException("Unexpected UDP packet type.");
-                Ss2022.CheckTimestamp(BinaryPrimitives.ReadUInt64BigEndian(body.AsSpan(1)));
-                if (!body.AsSpan(9, 8).SequenceEqual(_clientSessionId)) throw new ProtocolException("UDP reply is for another session.");
-                int padding = BinaryPrimitives.ReadUInt16BigEndian(body.AsSpan(17));
-                start = 19 + padding;
-                if (start > body.Length) throw new ProtocolException("UDP padding exceeds packet.");
-            }
-            catch when (isNew)
-            {
-                session!.Cipher?.Dispose();
-                throw;
-            }
-
-            lock (_lock)
-            {
-                // Only authenticated packets reach here, so forged ones cannot evict real sessions.
-                if (session == null)
+                var body = rented.AsSpan(bodyStart, bodyLen);
+                // Server main header: type | timestamp | client session id | padding length | padding | address | payload
+                int start;
+                try
                 {
-                    isNew = !_serverSessions.TryGetValue(serverSessionId, out session);
-                    if (isNew) session = new ServerSession();
+                    if (body.Length < 1 + 8 + 8 + 2) throw new ProtocolException("UDP packet too short.");
+                    if (body[0] != Ss2022.TypeServerPacket) throw new ProtocolException("Unexpected UDP packet type.");
+                    Ss2022.CheckTimestamp(BinaryPrimitives.ReadUInt64BigEndian(body.Slice(1)));
+                    if (!body.Slice(9, 8).SequenceEqual(_clientSessionId)) throw new ProtocolException("UDP reply is for another session.");
+                    int padding = BinaryPrimitives.ReadUInt16BigEndian(body.Slice(17));
+                    start = 19 + padding;
+                    if (start > body.Length) throw new ProtocolException("UDP padding exceeds packet.");
                 }
-                if (isNew) AddServerSession(serverSessionId, session!);
-                session!.LastSeen = DateTime.UtcNow;
-                if (!session.Window.Check(packetId))
-                    throw new ProtocolException("Replayed UDP packet.");
-            }
+                catch when (isNew)
+                {
+                    session!.Cipher?.Dispose();
+                    throw;
+                }
 
-            body.AsSpan(start).CopyTo(output);
-            return body.Length - start;
+                lock (_lock)
+                {
+                    // Only authenticated packets reach here, so forged ones cannot evict real sessions.
+                    if (session == null)
+                    {
+                        isNew = !_serverSessions.TryGetValue(serverSessionId, out session);
+                        if (isNew) session = new ServerSession();
+                    }
+                    if (isNew) AddServerSession(serverSessionId, session!);
+                    session!.LastSeen = DateTime.UtcNow;
+                    if (!session.Window.Check(packetId))
+                        throw new ProtocolException("Replayed UDP packet.");
+                }
+
+                body.Slice(start).CopyTo(output);
+                return body.Length - start;
+            }
+            finally
+            {
+                // Decrypted datagrams can be private: clear them before the buffer goes back.
+                rented.AsSpan(0, bodyStart + bodyLen).Clear();
+                ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         private void AddServerSession(ulong id, ServerSession s)
@@ -260,6 +318,7 @@ namespace Shadowsocks.Net.Protocol
             _xchacha?.Dispose();
             _headerAes?.Dispose();
             _responseHeaderAes?.Dispose();
+            if (_identityAes != null) foreach (var a in _identityAes) a.Dispose();
             foreach (var s in _serverSessions.Values) s.Cipher?.Dispose();
         }
     }
