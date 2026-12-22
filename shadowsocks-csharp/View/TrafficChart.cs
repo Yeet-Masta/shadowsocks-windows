@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -19,10 +20,16 @@ namespace Shadowsocks.View
         private string _unit = "";
         private string _inboundText = "", _outboundText = "";
 
+        // DefaultValue tells the designer to write these only when changed (WFO1000 on .NET 9+).
+        [DefaultValue("Inbound")]
         public string InboundName { get; set; } = "Inbound";
+        [DefaultValue("Outbound")]
         public string OutboundName { get; set; } = "Outbound";
+        [DefaultValue(61)]
         public int Capacity { get; set; } = 61;
+        [DefaultValue(typeof(Color), "255, 128, 0")]
         public Color InboundColor { get; set; } = Color.FromArgb(255, 128, 0);
+        [DefaultValue(typeof(Color), "128, 128, 255")]
         public Color OutboundColor { get; set; } = Color.FromArgb(128, 128, 255);
 
         public TrafficChart()

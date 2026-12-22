@@ -272,7 +272,7 @@ namespace Shadowsocks.Util
             return null;
         }
 
-        /// <summary>ZXing luminance source from a 32bpp bitmap (BitmapLuminanceSource is not in ZXing for .NET 8).</summary>
+        /// <summary>ZXing luminance source from a 32bpp bitmap (BitmapLuminanceSource is not in ZXing for .NET).</summary>
         private static LuminanceSource LuminanceSourceFromBitmap(Bitmap bmp)
         {
             var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);

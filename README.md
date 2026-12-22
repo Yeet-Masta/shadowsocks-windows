@@ -175,15 +175,16 @@ Please visit [Servers] for more information.
 
 | Project | Target | What it is |
 | --- | --- | --- |
-| `shadowsocks-csharp` | `net8.0-windows` | The WinForms tray app. |
-| `Shadowsocks.Net` | `net8.0` | Cross-platform core: ciphers, TCP/UDP codecs (AEAD and 2022), SOCKS5, relays. No Windows APIs. |
-| `Shadowsocks.Net.Tests` | `net8.0` | Tests for the core, plus interop tests against shadowsocks-rust. Runs on Linux and Windows. |
-| `test` | `net8.0-windows` | Older tests for the Windows app (URL parsing, hotkeys...). |
+| `shadowsocks-csharp` | `net10.0-windows` | The WinForms tray app. |
+| `Shadowsocks.Net` | `net10.0` | Cross-platform core: ciphers, TCP/UDP codecs (AEAD and 2022), SOCKS5, relays. No Windows APIs. |
+| `Shadowsocks.Net.Tests` | `net10.0` | Tests for the core, plus interop tests against shadowsocks-rust. Runs on Linux and Windows. |
+| `test` | `net10.0-windows` | Older tests for the Windows app (URL parsing, hotkeys...). |
 
 ### Build
 
-Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Visual
-Studio 2022 works, as does the command line on Windows or Linux:
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (`global.json`
+pins the 10.0 feature bands). Visual Studio 2026 works, as does the command line on
+Windows or Linux:
 
 ```
 dotnet build shadowsocks-csharp/shadowsocks-csharp.csproj -c Release -p:Platform=x64

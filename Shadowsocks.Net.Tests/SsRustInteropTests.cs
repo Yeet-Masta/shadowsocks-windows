@@ -148,8 +148,8 @@ namespace Shadowsocks.Net.Tests
             }
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.AllRows), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public async Task TcpAndUdpAgainstSsserver(string method)
         {
             var exe = FindServer();
@@ -162,7 +162,7 @@ namespace Shadowsocks.Net.Tests
             await UdpEcho(server.Port, method, password, echo.UdpPort);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("2022-blake3-aes-128-gcm")]
         [DataRow("2022-blake3-aes-256-gcm")]
         public async Task MultiUserIdentityHeaders(string method)

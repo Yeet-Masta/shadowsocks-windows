@@ -17,9 +17,9 @@ namespace Shadowsocks.Net.Tests
         {
             // "" -> 757602046 is the well-known 32-bit .NET Framework value.
             Assert.AreEqual(757602046, LegacyStringHash.Compute(""));
-            // Same input, same value, in every process (unlike string.GetHashCode() on .NET 8).
+            // Same input, same value, in every process (unlike string.GetHashCode() on modern .NET).
             string path = @"C:\Program Files\Shadowsocks\Shadowsocks.exe";
-            Assert.AreEqual(LegacyStringHash.Compute(path), LegacyStringHash.Compute(string.Copy(path)));
+            Assert.AreEqual(LegacyStringHash.Compute(path), LegacyStringHash.Compute(new string(path.AsSpan())));
             Assert.AreNotEqual(LegacyStringHash.Compute("ab"), LegacyStringHash.Compute("ba"));
             foreach (var s in new[] { "a", "ab", "abc", "abcd", "abcde", "abcdef" }) LegacyStringHash.Compute(s);
         }

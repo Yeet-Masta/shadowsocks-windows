@@ -31,8 +31,8 @@ namespace Shadowsocks.Net.Tests
             }
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.AllRows), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public void RoundTrip(string method)
         {
             var key = ServerKey.Create(method, Methods.Password(method));
@@ -69,8 +69,8 @@ namespace Shadowsocks.Net.Tests
             }
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.Encrypted), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.Encrypted), typeof(Methods))]
         public void WrongPasswordIsRejected(string method)
         {
             var key = ServerKey.Create(method, Methods.Password(method));
@@ -81,11 +81,11 @@ namespace Shadowsocks.Net.Tests
             using var server = new TcpServerCodec(ServerKey.Create(method, other));
             using var wire = new PooledBufferWriter();
             client.EncodeRequest(SocksAddress.Encode("1.2.3.4", 80), new byte[10], wire);
-            Assert.ThrowsException<AuthenticationFailedException>(() => server.DecodeRequest(wire.WrittenSpan, new PooledBufferWriter()));
+            Assert.ThrowsExactly<AuthenticationFailedException>(() => server.DecodeRequest(wire.WrittenSpan, new PooledBufferWriter()));
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.Encrypted), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.Encrypted), typeof(Methods))]
         public void TamperedResponseIsRejected(string method)
         {
             var key = ServerKey.Create(method, Methods.Password(method));
@@ -98,7 +98,7 @@ namespace Shadowsocks.Net.Tests
             server.EncodeResponse(new byte[100], back);
             byte[] bytes = back.WrittenSpan.ToArray();
             bytes[bytes.Length - 1] ^= 0x80;
-            Assert.ThrowsException<AuthenticationFailedException>(() => client.DecodeResponse(bytes, new PooledBufferWriter()));
+            Assert.ThrowsExactly<AuthenticationFailedException>(() => client.DecodeResponse(bytes, new PooledBufferWriter()));
         }
 
         [TestMethod]
@@ -117,7 +117,7 @@ namespace Shadowsocks.Net.Tests
             using var back = new PooledBufferWriter();
             server.EncodeResponse(new byte[1], back);
             // A response bound to A's salt must not be accepted by B (stops replayed responses).
-            Assert.ThrowsException<ProtocolException>(() => clientB.DecodeResponse(back.WrittenSpan, new PooledBufferWriter()));
+            Assert.ThrowsExactly<ProtocolException>(() => clientB.DecodeResponse(back.WrittenSpan, new PooledBufferWriter()));
         }
 
         [TestMethod]
@@ -134,7 +134,7 @@ namespace Shadowsocks.Net.Tests
                 client.EncodeRequest(SocksAddress.Encode("a.example", 1), new byte[3], wire);
                 Ss2022.Clock = old;
                 using var server = new TcpServerCodec(key);
-                Assert.ThrowsException<ProtocolException>(() => server.DecodeRequest(wire.WrittenSpan, new PooledBufferWriter()));
+                Assert.ThrowsExactly<ProtocolException>(() => server.DecodeRequest(wire.WrittenSpan, new PooledBufferWriter()));
             }
             finally
             {
@@ -184,7 +184,7 @@ namespace Shadowsocks.Net.Tests
             c.Encrypt(new byte[12], len, enc);
             using var fresh = new TcpClientCodec(key);
             fresh.EncodeRequest(SocksAddress.Encode("h", 1), new byte[1], new PooledBufferWriter());
-            Assert.ThrowsException<ProtocolException>(() => fresh.DecodeResponse(salt.Concat(enc).ToArray(), new PooledBufferWriter()));
+            Assert.ThrowsExactly<ProtocolException>(() => fresh.DecodeResponse(salt.Concat(enc).ToArray(), new PooledBufferWriter()));
         }
 
         [TestMethod]
@@ -215,8 +215,8 @@ namespace Shadowsocks.Net.Tests
             var (h, p) = SocksAddress.Parse(dn, out int n);
             Assert.AreEqual(("example.com", 8080, dn.Length), (h, p, n));
             Assert.AreEqual(0, SocksAddress.GetLength(dn.AsSpan(0, 5)));
-            Assert.ThrowsException<ProtocolException>(() => SocksAddress.GetLength(new byte[] { 9, 0, 0 }));
-            Assert.ThrowsException<ArgumentException>(() => SocksAddress.Encode(new string('a', 256), 1));
+            Assert.ThrowsExactly<ProtocolException>(() => SocksAddress.GetLength(new byte[] { 9, 0, 0 }));
+            Assert.ThrowsExactly<ArgumentException>(() => SocksAddress.Encode(new string('a', 256), 1));
         }
     }
 }

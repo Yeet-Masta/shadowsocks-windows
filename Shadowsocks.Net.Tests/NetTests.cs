@@ -69,7 +69,7 @@ namespace Shadowsocks.Net.Tests
             using (c) using (s)
             {
                 var hs = Socks5Server.HandshakeAsync(s, new byte[] { 5, 1, 2 }, CancellationToken.None);
-                await Assert.ThrowsExceptionAsync<ProtocolException>(() => hs);
+                await Assert.ThrowsExactlyAsync<ProtocolException>(() => hs);
                 CollectionAssert.AreEqual(new byte[] { 5, 0xFF }, await ReadExactly(c, 2));
             }
         }
@@ -113,11 +113,11 @@ namespace Shadowsocks.Net.Tests
             Assert.AreEqual("hi", Encoding.ASCII.GetString(await ReadExactly(s, 2)));
 
             port = await StartFakeSocks5Proxy("me", "secret", cts.Token);
-            await Assert.ThrowsExceptionAsync<ProtocolException>(() =>
+            await Assert.ThrowsExactlyAsync<ProtocolException>(() =>
                 new Socks5Connector("127.0.0.1", port, new NetworkCredential("me", "wrong")).ConnectAsync("ok.example", 80, cts.Token));
 
             port = await StartFakeSocks5Proxy("me", "secret", cts.Token);
-            await Assert.ThrowsExceptionAsync<ProtocolException>(() =>
+            await Assert.ThrowsExactlyAsync<ProtocolException>(() =>
                 new Socks5Connector("127.0.0.1", port, new NetworkCredential("me", "secret")).ConnectAsync("refused.example", 80, cts.Token));
         }
 
@@ -148,7 +148,7 @@ namespace Shadowsocks.Net.Tests
                 }
                 else
                 {
-                    await Assert.ThrowsExceptionAsync<ProtocolException>(() => connector.ConnectAsync("example.com", 443, cts.Token));
+                    await Assert.ThrowsExactlyAsync<ProtocolException>(() => connector.ConnectAsync("example.com", 443, cts.Token));
                 }
                 await server;
                 l.Stop();
@@ -183,8 +183,8 @@ namespace Shadowsocks.Net.Tests
         /// Full path: SOCKS5 client -> local SOCKS5 front end -> ShadowsocksStream -> in-process
         /// Shadowsocks server (TcpServerCodec) -> echo server, for every method.
         /// </summary>
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.AllRows), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public async Task SocksToShadowsocksRelay(string method)
         {
             using var cts = new CancellationTokenSource(20000);

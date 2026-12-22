@@ -18,8 +18,8 @@ namespace Shadowsocks.Net.Tests
             return data;
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.AllRows), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public void RoundTrip(string method)
         {
             var key = ServerKey.Create(method, Methods.Password(method));
@@ -43,7 +43,7 @@ namespace Shadowsocks.Net.Tests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("2022-blake3-aes-128-gcm")]
         [DataRow("2022-blake3-chacha20-poly1305")]
         public void Ss2022RejectsReplayedReply(string method)
@@ -58,11 +58,11 @@ namespace Shadowsocks.Net.Tests
             var back = new byte[200];
             int k = server.EncryptResponse(dgram, back);
             client.Decrypt(back.AsSpan(0, k), new byte[200]);
-            Assert.ThrowsException<ProtocolException>(() => client.Decrypt(back.AsSpan(0, k), new byte[200]));
+            Assert.ThrowsExactly<ProtocolException>(() => client.Decrypt(back.AsSpan(0, k), new byte[200]));
         }
 
-        [DataTestMethod]
-        [DynamicData(nameof(Methods.Encrypted), typeof(Methods), DynamicDataSourceType.Method)]
+        [TestMethod]
+        [DynamicData(nameof(Methods.Encrypted), typeof(Methods))]
         public void TamperedReplyIsRejected(string method)
         {
             var key = ServerKey.Create(method, Methods.Password(method));
@@ -75,7 +75,7 @@ namespace Shadowsocks.Net.Tests
             var back = new byte[200];
             int k = server.EncryptResponse(dgram, back);
             back[k - 3] ^= 1;
-            Assert.ThrowsException<AuthenticationFailedException>(() => client.Decrypt(back.AsSpan(0, k), new byte[200]));
+            Assert.ThrowsExactly<AuthenticationFailedException>(() => client.Decrypt(back.AsSpan(0, k), new byte[200]));
         }
 
         [TestMethod]

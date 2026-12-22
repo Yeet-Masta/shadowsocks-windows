@@ -70,7 +70,7 @@ namespace Shadowsocks.Net.Tests
             Assert.AreEqual("82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc", S(output));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(16, "4e0a2b85aa77d199f01e3562e9bd45cc56e700dff8dcb02a874fdee1d980d787d2997248ea625eb1ee3740d6d93c0a82ac4290e4ff9b3090f90435")]
         [DataRow(24, "bd00de5c23da675bb8f180739585f59ebb3626ea90fc1c9ff26327bcd31cb834323127f3396f3d901afc04c81a467cd2b9c6c6b40b97361787c8c7")]
         [DataRow(32, "1c73bb46089c3ffd55423d9ab51204dd24ad7e2ae1199e02d4f1c33e9ed1853cfc8c60ac2d68e224999c1fa1ad44c9eb189d81f689f7f022d32061")]
@@ -126,7 +126,7 @@ namespace Shadowsocks.Net.Tests
             {
                 var bad = (byte[])ct.Clone();
                 bad[i] ^= 0x01;
-                Assert.ThrowsException<AuthenticationFailedException>(() => c.Decrypt(nonce, bad, new byte[Plain.Length]), $"flip at {i}");
+                Assert.ThrowsExactly<AuthenticationFailedException>(() => c.Decrypt(nonce, bad, new byte[Plain.Length]), $"flip at {i}");
             }
         }
 
