@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using Shadowsocks.Model;
 using Shadowsocks.Controller.Service;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 
 namespace Shadowsocks.Test
@@ -12,7 +13,9 @@ namespace Shadowsocks.Test
     [TestClass]
     public class Sip003PluginTest
     {
-        string fake_plugin = "ftp";
+        // A full path: bare plugin names are only looked up next to Shadowsocks.exe (PluginPolicy),
+        // never on PATH, so "ftp" alone would not be found.
+        static readonly string fake_plugin = Path.Combine(Environment.SystemDirectory, "ftp.exe");
 
         [TestMethod]
         public void TestSip003Plugin_NoPlugin()
@@ -183,15 +186,51 @@ namespace Shadowsocks.Test
                 8888);
         }
 
+        [TestMethod]
+        public void TestSip003Plugin_RestartExpandsArgsAgain()
+        {
+            using var plugin = Sip003Plugin.CreateIfConfigured(
+                new Server
+                {
+                    server = "192.168.100.1",
+                    server_port = 8888,
+                    password = "test",
+                    method = "aes-256-gcm",
+                    plugin = fake_plugin,
+                    plugin_args = "%SS_LOCAL_PORT%"
+                },
+                false);
+
+            plugin.StartIfNeeded();
+            string firstPort = plugin.LocalEndPoint.Port.ToString();
+            var first = Process.GetProcessById(plugin.ProcessId);
+            Assert.AreEqual(firstPort, CommandLineArgs(first));
+
+            // Simulate a plugin crash: the restart gets a new port and must pass that one.
+            first.Kill();
+            first.WaitForExit();
+            Assert.IsTrue(plugin.StartIfNeeded());
+            string secondPort = plugin.LocalEndPoint.Port.ToString();
+            var second = Process.GetProcessById(plugin.ProcessId);
+            Assert.AreEqual(secondPort, CommandLineArgs(second));
+        }
+
+        private static string CommandLineArgs(Process p)
+        {
+            var cmd = ProcessEnvironment.GetCommandLine(p).Trim();
+            return cmd.IndexOf(' ') >= 0 ? cmd.Substring(cmd.IndexOf(' ') + 1).Trim() : "";
+        }
+
         private static void RunPluginSupportTest(Sip003Plugin plugin, string pluginName, string pluginOpts, string pluginArgs, string serverAddress, int serverPort)
         {
 
             if (string.IsNullOrWhiteSpace(pluginName)) return;
+            pluginName = Path.GetFileNameWithoutExtension(pluginName);
 
             plugin.StartIfNeeded();
 
             Process[] processes = Process.GetProcessesByName(pluginName);
-            Assert.AreEqual(processes.Length, 1);
+            Assert.AreEqual(1, processes.Length);
             Process p = processes[0];
 
 
@@ -199,9 +238,9 @@ namespace Shadowsocks.Test
             var pcmd = ProcessEnvironment.GetCommandLine(p).Trim();
             pcmd = pcmd.IndexOf(' ') >= 0 ? pcmd.Substring(pcmd.IndexOf(' ') + 1) : "";
             
-            Assert.AreEqual(penv["SS_REMOTE_HOST"], serverAddress);
-            Assert.AreEqual(penv["SS_REMOTE_PORT"], serverPort.ToString());
-            Assert.AreEqual(penv["SS_LOCAL_HOST"], IPAddress.Loopback.ToString());
+            Assert.AreEqual(serverAddress, penv["SS_REMOTE_HOST"]);
+            Assert.AreEqual(serverPort.ToString(), penv["SS_REMOTE_PORT"]);
+            Assert.AreEqual(IPAddress.Loopback.ToString(), penv["SS_LOCAL_HOST"]);
             
             int _ignored;
             Assert.IsTrue(int.TryParse(penv["SS_LOCAL_PORT"], out _ignored));

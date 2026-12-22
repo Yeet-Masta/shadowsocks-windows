@@ -18,6 +18,9 @@ namespace Shadowsocks.Controller.Service
         private readonly object _startProcessLock = new object();
         private readonly Job _pluginJob;
         private readonly Process _pluginProcess;
+        // Arguments as configured, before %SS_LOCAL_PORT% etc. are expanded. Kept so a restart
+        // expands them again with the new port instead of reusing the old values.
+        private readonly string _argumentsTemplate;
         private bool _started;
         private bool _disposed;
 
@@ -84,6 +87,7 @@ namespace Shadowsocks.Controller.Service
                 }
             };
 
+            _argumentsTemplate = pluginArgs ?? "";
             _pluginJob = new Job();
         }
 
@@ -106,7 +110,7 @@ namespace Shadowsocks.Controller.Service
 
                 _pluginProcess.StartInfo.Environment["SS_LOCAL_HOST"] = LocalEndPoint.Address.ToString();
                 _pluginProcess.StartInfo.Environment["SS_LOCAL_PORT"] = LocalEndPoint.Port.ToString();
-                _pluginProcess.StartInfo.Arguments = ExpandEnvironmentVariables(_pluginProcess.StartInfo.Arguments, _pluginProcess.StartInfo.EnvironmentVariables);
+                _pluginProcess.StartInfo.Arguments = ExpandEnvironmentVariables(_argumentsTemplate, _pluginProcess.StartInfo.EnvironmentVariables);
                 try
                 {
                     _pluginProcess.Start();
