@@ -114,26 +114,36 @@ namespace Shadowsocks.Net.Protocol
 
         public bool InsideChunk => _pendingLength >= 0;
 
-        public void Process(ByteQueue queue, PooledBufferWriter output)
+        /// <summary>Size of the next frame on the wire: an encrypted length, or a payload and its tag.</summary>
+        public int NextFrameSize => _pendingLength < 0 ? 2 + AeadCipher.TagSize : _pendingLength + AeadCipher.TagSize;
+
+        public void Process(ByteQueue queue, PooledBufferWriter output) => queue.Consume(Process(queue.Data, output));
+
+        /// <summary>
+        /// Decrypts every complete frame at the start of <paramref name="input"/> straight from it
+        /// (no copy into a queue first). Returns the number of bytes used; the rest is a partial frame.
+        /// </summary>
+        public int Process(ReadOnlySpan<byte> input, PooledBufferWriter output)
         {
             Span<byte> len = stackalloc byte[2];
+            int used = 0;
             while (true)
             {
                 if (_pendingLength < 0)
                 {
-                    if (queue.Count < 2 + AeadCipher.TagSize) return;
-                    Open(queue.Data.Slice(0, 2 + AeadCipher.TagSize), len);
-                    queue.Consume(2 + AeadCipher.TagSize);
+                    if (input.Length - used < 2 + AeadCipher.TagSize) return used;
+                    Open(input.Slice(used, 2 + AeadCipher.TagSize), len);
+                    used += 2 + AeadCipher.TagSize;
                     int l = BinaryPrimitives.ReadUInt16BigEndian(len);
                     if (l > _maxPayload) throw new ProtocolException($"Invalid chunk length {l}.");
                     _pendingLength = l;
                 }
                 int need = _pendingLength + AeadCipher.TagSize;
-                if (queue.Count < need) return;
+                if (input.Length - used < need) return used;
                 var dest = output.GetSpan(_pendingLength);
-                Open(queue.Data.Slice(0, need), dest.Slice(0, _pendingLength));
+                Open(input.Slice(used, need), dest.Slice(0, _pendingLength));
                 output.Advance(_pendingLength);
-                queue.Consume(need);
+                used += need;
                 _pendingLength = -1;
             }
         }
@@ -243,6 +253,22 @@ namespace Shadowsocks.Net.Protocol
             if (_info.Family == CipherFamily.Plain)
             {
                 output.Write(data);
+                return;
+            }
+            if (_dec != null && _responseHeaderDone)
+            {
+                // Steady state. Only a frame split across socket reads goes through the queue (and
+                // only up to its end); every whole frame is decrypted straight from the read buffer.
+                while (_in.Count > 0 && !data.IsEmpty)
+                {
+                    int take = Math.Min(Math.Max(1, _dec.NextFrameSize - _in.Count), data.Length);
+                    _in.Append(data.Slice(0, take));
+                    data = data.Slice(take);
+                    _dec.Process(_in, output);
+                }
+                if (data.IsEmpty) return;
+                int used = _dec.Process(data, output);
+                _in.Append(data.Slice(used));
                 return;
             }
             _in.Append(data);

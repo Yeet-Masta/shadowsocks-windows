@@ -32,6 +32,37 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        [DynamicData(nameof(Methods.Encrypted), typeof(Methods))]
+        public void ResponseSplitAtEveryOffset(string method)
+        {
+            // Whole frames are decrypted straight from each read and only a frame split across
+            // reads is buffered, so cut the response in two (and in three) at every offset.
+            var key = ServerKey.Create(method, Methods.Password(method));
+            byte[][] replies = { RandomBytes(40), RandomBytes(0), RandomBytes(3), RandomBytes(90) };
+            byte[] expected = replies.SelectMany(r => r).ToArray();
+            for (int cut = 0; cut < 600; cut++)
+            {
+                using var client = new TcpClientCodec(key);
+                using var server = new TcpServerCodec(key);
+                using var wire = new PooledBufferWriter();
+                client.EncodeRequest(SocksAddress.Encode("example.com", 443), new byte[] { 1 }, wire);
+                using (var sink = new PooledBufferWriter()) server.DecodeRequest(wire.WrittenSpan, sink);
+                using var back = new PooledBufferWriter();
+                foreach (var r in replies) server.EncodeResponse(r, back);
+                byte[] data = back.WrittenSpan.ToArray();
+                if (cut > data.Length) break;
+
+                using var got = new PooledBufferWriter();
+                int second = Math.Min(data.Length, cut + 1 + cut % 23);
+                client.DecodeResponse(data.AsSpan(0, cut), got);
+                client.DecodeResponse(data.AsSpan(cut, second - cut), got);
+                client.DecodeResponse(data.AsSpan(second), got);
+                CollectionAssert.AreEqual(expected, got.WrittenSpan.ToArray(), $"{method} cut at {cut}/{second}");
+                Assert.IsFalse(client.HasPartialInput);
+            }
+        }
+
+        [TestMethod]
         [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public void RoundTrip(string method)
         {
