@@ -172,7 +172,8 @@ namespace Shadowsocks.Controller
 
             logger.Info($"Current UI culture: {System.Globalization.CultureInfo.CurrentUICulture}");
 
-            // set User-Agent for httpClient
+            // set User-Agent for httpClient (Reload runs on every config save, so replace, don't append)
+            httpClient.DefaultRequestHeaders.UserAgent.Clear();
             try
             {
                 if (!string.IsNullOrWhiteSpace(_config.userAgentString))
@@ -183,6 +184,7 @@ namespace Shadowsocks.Controller
                 logger.Warn($"Invalid User-Agent \"{_config.userAgentString}\" ({e.Message}); using the default.");
                 // reset userAgent to default and reapply
                 Configuration.ResetUserAgent(_config);
+                httpClient.DefaultRequestHeaders.UserAgent.Clear();
                 httpClient.DefaultRequestHeaders.Add("User-Agent", _config.userAgentString);
             }
 
