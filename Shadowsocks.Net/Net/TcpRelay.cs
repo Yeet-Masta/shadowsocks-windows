@@ -9,7 +9,7 @@ namespace Shadowsocks.Net
     /// <summary>Copies data both ways between a local client socket and a Shadowsocks server stream.</summary>
     public static class TcpRelay
     {
-        private const int BufferSize = 16 * 1024;
+        private const int DownChunk = 64 * 1024;
 
         /// <summary>
         /// Relays until both directions reach EOF (half-close is passed through), an error occurs,
@@ -48,13 +48,15 @@ namespace Shadowsocks.Net
         private static async Task UpAsync(Socket client, ReadOnlyMemory<byte> initial, ShadowsocksStream server,
             Socket serverSocket, Action? onActivity, CancellationToken ct)
         {
-            byte[] buf = ArrayPool<byte>.Shared.Rent(BufferSize);
+            // Read exactly what fills whole chunks, so no read ends in a tiny extra chunk.
+            int size = server.PreferredWriteSize;
+            byte[] buf = ArrayPool<byte>.Shared.Rent(size);
             try
             {
                 await server.WriteAsync(initial, ct).ConfigureAwait(false);
                 while (true)
                 {
-                    int n = await client.ReceiveAsync(buf, SocketFlags.None, ct).ConfigureAwait(false);
+                    int n = await client.ReceiveAsync(buf.AsMemory(0, size), SocketFlags.None, ct).ConfigureAwait(false);
                     if (n == 0)
                     {
                         try { serverSocket.Shutdown(SocketShutdown.Send); } catch (SocketException) { }
@@ -72,24 +74,17 @@ namespace Shadowsocks.Net
 
         private static async Task DownAsync(Socket client, ShadowsocksStream server, Action? onActivity, CancellationToken ct)
         {
-            byte[] buf = ArrayPool<byte>.Shared.Rent(BufferSize);
-            try
+            while (true)
             {
-                while (true)
+                // Send straight from the stream's decrypted buffer: no copy into a relay buffer.
+                var data = await server.ReadDecryptedAsync(DownChunk, ct).ConfigureAwait(false);
+                if (data.IsEmpty)
                 {
-                    int n = await server.ReadAsync(buf, ct).ConfigureAwait(false);
-                    if (n == 0)
-                    {
-                        try { client.Shutdown(SocketShutdown.Send); } catch (SocketException) { }
-                        return;
-                    }
-                    onActivity?.Invoke();
-                    await Socks5Server.SendAllAsync(client, buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                    try { client.Shutdown(SocketShutdown.Send); } catch (SocketException) { }
+                    return;
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buf);
+                onActivity?.Invoke();
+                await Socks5Server.SendAllAsync(client, data, ct).ConfigureAwait(false);
             }
         }
     }

@@ -15,12 +15,13 @@ namespace Shadowsocks.Net
     /// </summary>
     public sealed class ShadowsocksStream : Stream
     {
-        private const int ReadBufferSize = 32 * 1024;
+        private const int ReadBufferSize = 64 * 1024;
 
         private readonly Stream _inner;
         private readonly bool _ownsInner;
         private readonly TcpClientCodec _codec;
         private readonly byte[] _target;
+        private readonly int _preferredWriteSize;
         private readonly PooledBufferWriter _out = new PooledBufferWriter(ReadBufferSize + 1024);
         private readonly PooledBufferWriter _plain = new PooledBufferWriter(ReadBufferSize);
         private byte[] _readBuffer = ArrayPool<byte>.Shared.Rent(ReadBufferSize);
@@ -37,6 +38,7 @@ namespace Shadowsocks.Net
             _ownsInner = ownsInner;
             _codec = new TcpClientCodec(key);
             _target = SocksAddress.Encode(targetHost, targetPort);
+            _preferredWriteSize = PreferredWriteSizeFor(key.Cipher);
         }
 
         public ShadowsocksStream(Stream inner, ServerKey key, byte[] socksAddress, bool ownsInner = true)
@@ -45,7 +47,22 @@ namespace Shadowsocks.Net
             _ownsInner = ownsInner;
             _codec = new TcpClientCodec(key);
             _target = socksAddress;
+            _preferredWriteSize = PreferredWriteSizeFor(key.Cipher);
         }
+
+        /// <summary>
+        /// The largest write that fills whole chunks: 4 classic AEAD chunks (4 × 16383 bytes) or one
+        /// Shadowsocks 2022 chunk (65535 bytes). A 16 KiB write, for example, becomes a 16383-byte
+        /// chunk plus a 1-byte chunk, which costs two extra AEAD operations and 34 bytes on the wire.
+        /// </summary>
+        public int PreferredWriteSize => _preferredWriteSize;
+
+        private static int PreferredWriteSizeFor(CipherInfo cipher) => cipher.Family switch
+        {
+            CipherFamily.Aead => 4 * TcpClientCodec.AeadMaxPayload,
+            CipherFamily.Aead2022 => TcpClientCodec.Aead2022MaxPayload,
+            _ => 64 * 1024,
+        };
 
         public override bool CanRead => true;
         public override bool CanWrite => true;
@@ -76,17 +93,32 @@ namespace Shadowsocks.Net
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (buffer.IsEmpty)
+            {
+                if (_disposed) throw new ObjectDisposedException(nameof(ShadowsocksStream));
+                return 0;
+            }
+            var plain = await ReadDecryptedAsync(buffer.Length, cancellationToken).ConfigureAwait(false);
+            plain.Span.CopyTo(buffer.Span);
+            return plain.Length;
+        }
+
+        /// <summary>
+        /// Returns up to <paramref name="maxBytes"/> decrypted bytes without copying them out
+        /// (empty at end of stream). The memory is only valid until the next read.
+        /// </summary>
+        internal async ValueTask<ReadOnlyMemory<byte>> ReadDecryptedAsync(int maxBytes, CancellationToken cancellationToken)
+        {
             if (_disposed) throw new ObjectDisposedException(nameof(ShadowsocksStream));
-            if (buffer.IsEmpty) return 0;
             while (true)
             {
                 int available = _plain.WrittenCount - _plainOffset;
                 if (available > 0)
                 {
-                    int n = Math.Min(available, buffer.Length);
-                    _plain.WrittenSpan.Slice(_plainOffset, n).CopyTo(buffer.Span);
+                    int n = Math.Min(available, maxBytes);
+                    var result = _plain.WrittenMemory.Slice(_plainOffset, n);
                     _plainOffset += n;
-                    return n;
+                    return result;
                 }
                 _plain.Clear();
                 _plainOffset = 0;
@@ -94,7 +126,7 @@ namespace Shadowsocks.Net
                 if (read == 0)
                 {
                     if (_codec.HasPartialInput) throw new ProtocolException("Server closed the connection in the middle of a frame.");
-                    return 0;
+                    return ReadOnlyMemory<byte>.Empty;
                 }
                 BytesReceived?.Invoke(read);
                 _codec.DecodeResponse(_readBuffer.AsSpan(0, read), _plain);
