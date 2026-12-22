@@ -71,11 +71,17 @@ namespace Shadowsocks.Controller
                 foreach (var releaseObject in releasesJArray)
                 {
                     var releaseTagName = (string)releaseObject["tag_name"];
-                    var releaseVersion = new Version(releaseTagName);
                     if (releaseTagName == _config.skippedUpdateVersion) // finished checking
                         break;
+                    // Tags such as "v4.5.0" or "nightly" must not abort the whole check.
+                    if (!UpdateVerifier.TryParseReleaseVersion(releaseTagName, out var releaseVersion))
+                    {
+                        logger.Debug($"Skipping release with non-version tag \"{releaseTagName}\".");
+                        continue;
+                    }
+                    bool prerelease = (bool?)releaseObject["prerelease"] ?? false;
                     if (releaseVersion.CompareTo(_version) > 0 &&
-                        (!(bool)releaseObject["prerelease"] || _config.checkPreRelease && (bool)releaseObject["prerelease"])) // selected
+                        (!prerelease || _config.checkPreRelease)) // selected
                     {
                         logger.Info($"Found new version {releaseTagName}.");
                         _releaseObject = releaseObject;

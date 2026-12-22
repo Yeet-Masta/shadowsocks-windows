@@ -73,6 +73,19 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        public void UpdateVerifierParsesReleaseTags()
+        {
+            Assert.IsTrue(UpdateVerifier.TryParseReleaseVersion("4.4.1.0", out var v));
+            Assert.AreEqual(new Version(4, 4, 1, 0), v);
+            Assert.IsTrue(UpdateVerifier.TryParseReleaseVersion("v4.5.0", out v));
+            Assert.AreEqual(new Version(4, 5, 0), v);
+            Assert.IsTrue(UpdateVerifier.TryParseReleaseVersion(" V5.0 ", out v));
+            Assert.AreEqual(new Version(5, 0), v);
+            foreach (var bad in new[] { null, "", "nightly", "v", "4.5.0-beta" })
+                Assert.IsFalse(UpdateVerifier.TryParseReleaseVersion(bad, out _), bad ?? "null");
+        }
+
+        [TestMethod]
         public void UpdateVerifierDigests()
         {
             Assert.AreEqual("abc123", UpdateVerifier.DigestFromAsset(JObject.Parse("{\"digest\":\"sha256:ABC123\"}")));
