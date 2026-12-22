@@ -1,5 +1,5 @@
 Unreleased (x64 branch)
-- 64-bit, .NET 8, self-contained single-file build; WPF removed, UI is WinForms only
+- 64-bit, .NET 10 (LTS), self-contained single-file build; WPF removed, UI is WinForms only
 - Add Shadowsocks 2022 (2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305), with multi-user identity headers
 - Managed crypto (.NET + BouncyCastle); libsscrypto removed; add xchacha20-ietf-poly1305
 - Async TCP/UDP relays with pooled buffers and idle-connection timeout
@@ -13,6 +13,13 @@ Unreleased (x64 branch)
 - Privoxy 4.1.0
 - Tests for the crypto (vectors), codecs and relays, and interop tests against shadowsocks-rust
 - GitHub Actions CI; UpdateChecker.UpdateRepository for forks
+- Updated packages: NLog 6, BouncyCastle 2.7, Google.Protobuf 3.37, MSTest 4 and others
+- Security: the single-instance pipe only accepts the same Windows user and can no longer be crashed by a bad request
+- Security: UDP replies are only accepted from the server; HTTP forward proxy requests reject host names with control characters
+- Fix: restarted plugins get their new local port in %SS_LOCAL_PORT% arguments
+- Fix: update check no longer fails on "v"-prefixed or non-version release tags
+- Fix: User-Agent header no longer repeats after each settings save
+- Fix: unknown command-line arguments no longer crash startup
 
 4.4.1.0 2022-02-08
 - Add plain/none ciphers
