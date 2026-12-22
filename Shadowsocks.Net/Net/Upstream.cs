@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -124,6 +125,12 @@ namespace Shadowsocks.Net
 
         public async Task<Socket> ConnectAsync(string host, int port, CancellationToken ct)
         {
+            // The host goes into the request line and Host header: refuse anything that could end
+            // the line early and add headers (server names can come from subscriptions or links).
+            if (string.IsNullOrEmpty(host) || host.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+                throw new ArgumentException("Invalid host name for HTTP CONNECT.", nameof(host));
+            if (port < 1 || port > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+
             var socket = await DirectConnector.Instance.ConnectAsync(_proxyHost, _proxyPort, ct).ConfigureAwait(false);
             try
             {
@@ -142,7 +149,8 @@ namespace Shadowsocks.Net
                 // Read the response head byte by byte so nothing past it is consumed.
                 var head = new StringBuilder();
                 byte[] one = new byte[1];
-                while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+                int len;
+                while ((len = head.Length) < 4 || head[len - 4] != '\r' || head[len - 3] != '\n' || head[len - 2] != '\r' || head[len - 1] != '\n')
                 {
                     if (head.Length > 16 * 1024) throw new ProtocolException("HTTP proxy response header too long.");
                     int n = await socket.ReceiveAsync(one, SocketFlags.None, ct).ConfigureAwait(false);

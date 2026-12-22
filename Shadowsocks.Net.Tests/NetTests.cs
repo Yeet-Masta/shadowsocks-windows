@@ -122,6 +122,16 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        public async Task HttpConnectConnectorRejectsHeaderInjection()
+        {
+            // Nothing listens on port 1: the host must be refused before any connection is made.
+            var connector = new HttpConnectConnector("127.0.0.1", 1);
+            foreach (var host in new[] { "evil.example\r\nX-Injected: 1", "a b.example", "", "tab\t.example" })
+                await Assert.ThrowsExactlyAsync<ArgumentException>(() => connector.ConnectAsync(host, 443, CancellationToken.None));
+            await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => connector.ConnectAsync("ok.example", 0, CancellationToken.None));
+        }
+
+        [TestMethod]
         public async Task HttpConnectConnector()
         {
             using var cts = new CancellationTokenSource(10000);
