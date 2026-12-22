@@ -149,7 +149,7 @@ namespace Shadowsocks.Controller
             public void Send(ReadOnlySpan<byte> socksAddressAndPayload)
             {
                 Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
-                byte[] packet = ArrayPool<byte>.Shared.Rent(socksAddressAndPayload.Length + UdpClientCodec.MaxOverhead);
+                byte[] packet = ArrayPool<byte>.Shared.Rent(socksAddressAndPayload.Length + _codec.Overhead);
                 int n;
                 try
                 {
@@ -189,11 +189,18 @@ namespace Shadowsocks.Controller
                 byte[] reply = ArrayPool<byte>.Shared.Rent(65536 + 3);
                 try
                 {
-                    var (socket, _) = await _remote.ConfigureAwait(false);
+                    var (socket, serverEndPoint) = await _remote.ConfigureAwait(false);
                     EndPoint any = new IPEndPoint(socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
                     while (!_cts.IsCancellationRequested)
                     {
                         var r = await socket.ReceiveFromAsync(buffer, SocketFlags.None, any, _cts.Token).ConfigureAwait(false);
+                        // Only the server may answer. AEAD would reject strangers anyway, but with
+                        // "none"/"plain" anyone who can reach this port could inject replies.
+                        if (!serverEndPoint.Equals(r.RemoteEndPoint))
+                        {
+                            logger.Debug($"Dropped UDP packet from unexpected sender {r.RemoteEndPoint}.");
+                            continue;
+                        }
                         Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
                         int n;
                         try

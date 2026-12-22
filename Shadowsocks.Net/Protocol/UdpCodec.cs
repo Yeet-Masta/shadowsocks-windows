@@ -14,8 +14,11 @@ namespace Shadowsocks.Net.Protocol
     /// </summary>
     public sealed class UdpClientCodec : IDisposable
     {
-        /// <summary>Upper bound on bytes added by encryption (salt/headers/tag/identity headers).</summary>
+        /// <summary>Upper bound on bytes added by encryption (salt/headers/tag), with up to four identity headers.</summary>
         public const int MaxOverhead = 32 + 16 + 24 + 11 + 8 + 16 * 4 + 8;
+
+        /// <summary>Upper bound on bytes this codec adds to a datagram, counting every identity header.</summary>
+        public int Overhead => MaxOverhead + 16 * Math.Max(0, _key.IdentityKeys.Count - 4);
 
         private readonly ServerKey _key;
         private readonly CipherInfo _info;

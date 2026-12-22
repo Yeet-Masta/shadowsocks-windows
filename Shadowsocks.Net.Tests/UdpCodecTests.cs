@@ -19,6 +19,21 @@ namespace Shadowsocks.Net.Tests
         }
 
         [TestMethod]
+        public void OverheadCoversEveryIdentityHeader()
+        {
+            // Ten identity PSKs plus the user PSK: more than MaxOverhead alone allows for.
+            var psks = Enumerable.Range(1, 11).Select(i => Convert.ToBase64String(Enumerable.Repeat((byte)i, 16).ToArray()));
+            var key = ServerKey.Create("2022-blake3-aes-128-gcm", string.Join(":", psks));
+            using var client = new UdpClientCodec(key);
+            Assert.IsTrue(client.Overhead > UdpClientCodec.MaxOverhead);
+            var dgram = Datagram("8.8.8.8", 53, 1200);
+            var output = new byte[dgram.Length + client.Overhead];
+            int n = client.Encrypt(dgram, output);
+            Assert.IsTrue(n > dgram.Length + UdpClientCodec.MaxOverhead, "test should exceed the fixed bound");
+            Assert.IsTrue(n <= output.Length);
+        }
+
+        [TestMethod]
         [DynamicData(nameof(Methods.AllRows), typeof(Methods))]
         public void RoundTrip(string method)
         {
