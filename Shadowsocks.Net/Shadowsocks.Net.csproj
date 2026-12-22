@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Shadowsocks.Net.Tests" />
+    <InternalsVisibleTo Include="Shadowsocks.Net.Benchmarks" />
   </ItemGroup>
 
 </Project>
